@@ -69,6 +69,31 @@ struct OpenJSONContractTests {
         }
     }
 
+    /// Every file-open event carries `'mdCl'`. Only `--background` adds `'mdBg'`.
+    @Test func backgroundSendsTheEventParameterOnBothPaths() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        let file = try fixture.file("notes.md")
+        try await fixture.run([file.path, "--background", "--json"])
+        try await fixture.run([file.path + ":3", "--background", "--json"])
+        try await fixture.run([file.path, "--json"])
+        try await fixture.run([file.path + ":3", "--json"])
+        let calls = fixture.recorder.calls
+        try #require(calls.count == 4)
+        for call in calls[0...1] {
+            #expect(call.activates == false)
+            #expect(call.event?.paramDescriptor(forKeyword: RevealEvent.backgroundKeyword)?.booleanValue == true)
+        }
+        for call in calls {
+            let event = try #require(call.event)
+            #expect(event.paramDescriptor(forKeyword: RevealEvent.cliKeyword)?.booleanValue == true)
+        }
+        let plain = try #require(calls[2].event)
+        #expect(plain.paramDescriptor(forKeyword: RevealEvent.backgroundKeyword) == nil)
+        #expect(plain.paramDescriptor(forKeyword: RevealEvent.lineKeyword) == nil)
+        #expect(calls[3].event?.paramDescriptor(forKeyword: RevealEvent.backgroundKeyword) == nil)
+    }
+
     @Test func aFileOpensWithOkAppAndItsPath() async throws {
         let fixture = try Fixture()
         defer { fixture.cleanUp() }
