@@ -333,6 +333,170 @@ struct ChangeMarksPageTests {
         #expect((result?["dashes"] as? String)?.contains("repeating-linear-gradient") == true)
     }
 
+    // MARK: List mark geometry (mars-dawn#358 S5)
+
+    private struct MarkGeometry {
+        let boxLeft: Double
+        let fontSize: Double
+        let offset: Double
+        let width: Double
+        let numberLeft: Double?
+        let parentLeft: Double?
+
+        var left: Double { boxLeft + offset }
+        var right: Double { left + width }
+        var bandLeft: Double { boxLeft - 2 * fontSize - 14 }
+    }
+
+    private func geometry(_ selector: String, number: Int? = nil, in webView: PreviewWKWebView) async throws -> MarkGeometry {
+        let result = try await webView.callAsyncJavaScript("""
+            const el = document.querySelector(selector);
+            if (!el?.classList.contains("md-change")) throw new Error("No mark on " + selector);
+            const mark = getComputedStyle(el, "::before");
+            const pixels = (value) => {
+              if (!value.endsWith("px") || !Number.isFinite(parseFloat(value))) {
+                throw new Error("Expected px on " + selector + ", got " + value);
+              }
+              return parseFloat(value);
+            };
+            const li = el.closest("li");
+            const result = {
+              boxLeft: el.getBoundingClientRect().left,
+              fontSize: pixels(getComputedStyle(el).fontSize),
+              offset: pixels(mark.left),
+              width: pixels(mark.width),
+            };
+            if (number) {
+              const probe = document.createElement("span");
+              probe.style.cssText = "position:absolute; display:inline-block; right:100%; white-space:pre; visibility:hidden";
+              probe.style.font = getComputedStyle(li).font;
+              probe.textContent = number + ". ";
+              li.append(probe);
+              result.numberLeft = li.getBoundingClientRect().left - probe.getBoundingClientRect().width;
+              probe.remove();
+            }
+            const parent = li?.parentElement.closest("li");
+            if (parent) result.parentLeft = parent.getBoundingClientRect().left;
+            return result;
+            """, arguments: ["selector": "#content " + selector, "number": number ?? 0], contentWorld: .page)
+        let values = try #require(result as? [String: Double])
+        return try MarkGeometry(
+            boxLeft: #require(values["boxLeft"]), fontSize: #require(values["fontSize"]),
+            offset: #require(values["offset"]), width: #require(values["width"]),
+            numberLeft: values["numberLeft"], parentLeft: values["parentLeft"])
+    }
+
+    private let listDocument = """
+    Paragraph.
+
+    2. Tight
+    3. Next
+
+    ---
+
+    2. Loose
+
+    3. Next
+
+    ---
+
+    10. Tight
+    11. Next
+
+    ---
+
+    10. Loose
+
+    11. Next
+
+    ---
+
+    100. Tight
+    101. Next
+
+    ---
+
+    100. Loose
+
+    101. Next
+
+    - Bullet
+    """
+
+    private var orderedMarks: [(line: Int, number: Int, selector: String)] {
+        [(3, 2, false), (8, 2, true), (14, 10, false), (19, 10, true), (25, 100, false), (30, 100, true)]
+            .map { line, number, loose in
+                let item = "> ol[start='\(number)'] > li:first-child"
+                return (line, number, item + (loose ? " > p:first-child" : ":not(:has(> p))"))
+            }
+    }
+
+    @Test func topLevelListMarksShareTheParagraphGutterAndClearTheNumbers() async throws {
+        defer { Page.closeHosts() }
+        let webView = try await Page.loadedPreview()
+        try await Page.push(listDocument, to: webView)
+        let marks: [PreviewWebView.ChangeMark] = orderedMarks.map {
+            .init(firstLine: $0.line, lineCount: 1, kind: $0.number == 100 ? .removed : .added)
+        }
+        try await set(marks + [
+            .init(firstLine: 1, lineCount: 1, kind: .added),
+            .init(firstLine: 34, lineCount: 1, kind: .added),
+        ], in: webView)
+        let paragraph = try await geometry("> p", in: webView)
+        let bullet = try await geometry("> ul > li", in: webView)
+        #expect(abs(bullet.left - paragraph.left) <= 2)
+        for item in orderedMarks {
+            let mark = try await geometry(item.selector, number: item.number, in: webView)
+            let numberLeft = try #require(mark.numberLeft)
+            #expect(abs(mark.left - paragraph.left) <= 2, "\(item.selector), mark x \(mark.left), paragraph x \(paragraph.left)")
+            #expect(mark.right < numberLeft, "\(item.selector), mark right \(mark.right), number x \(numberLeft)")
+            #expect(mark.width == (item.number == 100 ? 9 : 3))
+        }
+    }
+
+    @Test func aContinuationParagraphKeepsTheOrdinaryMarkOffset() async throws {
+        defer { Page.closeHosts() }
+        let webView = try await Page.loadedPreview()
+        try await Page.push("1. First\n\n   Continuation\n", to: webView)
+        try await set([.init(firstLine: 3, lineCount: 1, kind: .added)], in: webView)
+        let mark = try await geometry("> ol > li > p:nth-child(2)", in: webView)
+        #expect(mark.offset == -14)
+    }
+
+    @Test func aNestedListMarkClearsItsParentItemsText() async throws {
+        defer { Page.closeHosts() }
+        let webView = try await Page.loadedPreview()
+        try await Page.push("- Parent\n  - Child\n", to: webView)
+        try await set([.init(firstLine: 2, lineCount: 1, kind: .removed)], in: webView)
+        let mark = try await geometry("> ul > li > ul > li", in: webView)
+        let parentLeft = try #require(mark.parentLeft)
+        #expect(abs(mark.left - mark.bandLeft) < 0.1)
+        #expect(mark.right < parentLeft, "mark right \(mark.right), parent x \(parentLeft)")
+    }
+
+    @Test func orderedListMarksFitInsideTheClickBand() async throws {
+        defer { Page.closeHosts() }
+        let webView = try await Page.loadedPreview()
+        try await Page.push(listDocument, to: webView)
+        let styles: [(kind: PreviewWebView.ChangeMark.Kind, current: Bool, width: Double)] = [
+            (.added, false, 3), (.changed, false, 3), (.removed, false, 9), (.changed, true, 5),
+        ]
+        for style in styles {
+            let marks = orderedMarks.map { PreviewWebView.ChangeMark(firstLine: $0.line, lineCount: 1, kind: style.kind) }
+            try await set(marks, in: webView)
+            for item in orderedMarks {
+                if style.current {
+                    try await set(marks, current: item.line, in: webView)
+                }
+                let mark = try await geometry(item.selector, in: webView)
+                let context = "\(item.selector), \(style), mark [\(mark.left), \(mark.right)), band starts at \(mark.bandLeft)"
+                #expect(mark.width == style.width, "\(context)")
+                #expect(mark.left >= mark.bandLeft, "\(context)")
+                #expect(mark.right <= mark.bandLeft + 16, "\(context)")
+            }
+        }
+    }
+
     /// A theme's own `h2::before` stays: a heading 2's mark is on `::after`.
     @Test func aSecondLevelHeadingLeavesItsBeforeToTheTheme() async throws {
         defer { Page.closeHosts() }

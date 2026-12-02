@@ -241,8 +241,8 @@ details.front-matter td { color: var(--fg); }
   border-radius: 0;
   clip-path: polygon(0 0, 100% 50%, 0 100%);
 }
-/* List items: outside the bullet. */
-li.md-change::before { left: calc(-2em + 2px); }
+/* List items and their first paragraphs: beyond the marker, in the block gutter (mars-dawn#358 S5). */
+li.md-change::before, li > p.md-change:first-child::before { left: calc(-2em - 14px); }
 /* Own overflow clips anything outside the box: inside its left edge. */
 pre.md-change::before, .math-block.md-change::before { left: 0; }
 pre.md-change-removed::before, .math-block.md-change-removed::before { top: 0; }
