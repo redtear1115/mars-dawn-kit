@@ -148,7 +148,9 @@ code {
 pre {
   background: var(--surface);
   border-radius: var(--radius);
-  padding: 14px 16px;
+  --pre-pad-y: 14px;
+  --pre-pad-x: 16px;
+  padding: var(--pre-pad-y) var(--pre-pad-x);
   overflow: auto;
   line-height: 1.5;
 }
@@ -244,8 +246,40 @@ details.front-matter td { color: var(--fg); }
 /* List items and their first paragraphs: beyond the marker, in the block gutter (mars-dawn#358 S5). */
 li.md-change::before, li > p.md-change:first-child::before { left: calc(-2em - 14px); }
 /* Own overflow clips anything outside the box: inside its left edge. */
-pre.md-change::before, .math-block.md-change::before { left: 0; }
-pre.md-change-removed::before, .math-block.md-change-removed::before { top: 0; }
+.math-block.md-change::before { left: 0; }
+.math-block.md-change-removed::before { top: 0; }
+/* Let the gutter mark draw outside the block while code still scrolls inside it. */
+@media screen {
+  pre.md-change { overflow: visible; }
+  pre.md-change > code {
+    margin: calc(-1 * var(--pre-pad-y)) calc(-1 * var(--pre-pad-x));
+    padding: var(--pre-pad-y) var(--pre-pad-x);
+    overflow: auto;
+    border-radius: inherit;
+  }
+}
+pre.md-change-removed:is(.md-change-changed, .md-change-added)::before {
+  --md-change-color: var(--md-change-changed);
+  top: 0;
+  bottom: 0;
+  height: auto;
+  width: var(--md-change-w);
+  clip-path: none;
+}
+pre.md-change-removed:is(.md-change-added)::before {
+  --md-change-color: var(--md-change-added);
+}
+pre.md-change-removed:is(.md-change-changed, .md-change-added)::after {
+  content: "" / "";
+  position: absolute;
+  left: -14px;
+  top: -6px;
+  width: 9px;
+  height: 12px;
+  background: var(--md-change-removed);
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+  pointer-events: none;
+}
 /* Rows: on the first cell. A row's own pseudo-element would be clipped by the table's overflow. */
 tr.md-change { position: static; }
 tr.md-change::before { content: none; }

@@ -1,4 +1,5 @@
 #if os(macOS)
+import AppKit
 import Foundation
 import Testing
 import WebKit
@@ -331,6 +332,280 @@ struct ChangeMarksPageTests {
         #expect(result?["rowCell"] as? String != "none", "a row marks its first cell")
         #expect(result?["row"] as? String == "none", "and not itself: the table's overflow would clip it")
         #expect((result?["dashes"] as? String)?.contains("repeating-linear-gradient") == true)
+    }
+
+    // MARK: Code block marks (mars-dawn#358 S1)
+
+    private var codeDocument: String {
+        """
+        Paragraph.
+
+        ```
+        plain
+        ```
+
+        ```javascript
+        const highlighted = true;
+        ```
+
+            indented
+
+        ```
+        \(String(repeating: "x", count: 400))
+        ```
+        """
+    }
+
+    private let codeLines = [3, 7, 11, 13]
+    private let longCode = "> pre:last-child"
+
+    private func codePage(theme: String = "dawn", dark: Bool = false) async throws -> PreviewWKWebView {
+        let webView = try await Page.loadedPreview()
+        webView.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        _ = try await webView.callAsyncJavaScript(
+            "MarsDawn.setThemes(theme, theme); await MarsDawn.idle();",
+            arguments: ["theme": theme], contentWorld: .page)
+        try await Page.push(codeDocument, to: webView)
+        return webView
+    }
+
+    /// Fenced, highlighted and indented blocks share the paragraph gutter, with no clip on the mark.
+    @Test(arguments: ThemeRegistry.reservedIDs.sorted(), [false, true])
+    func codeBlockMarksShareTheParagraphGutter(theme: String, dark: Bool) async throws {
+        defer { Page.closeHosts() }
+        let webView = try await codePage(theme: theme, dark: dark)
+        let fixture = try await Page.json(webView, """
+            return { lines: [...document.querySelectorAll("#content > pre[data-line]")].map(el => +el.dataset.line),
+                     highlighted: !!document.querySelector("#content > pre > code.hljs span"),
+                     theme: document.documentElement.dataset.theme,
+                     dark: matchMedia("(prefers-color-scheme: dark)").matches };
+            """)
+        #expect(fixture["lines"] as? [Int] == codeLines)
+        #expect(fixture["highlighted"] as? Bool == true)
+        #expect(fixture["theme"] as? String == theme)
+        #expect(fixture["dark"] as? Bool == dark)
+        let styles: [(kind: PreviewWebView.ChangeMark.Kind, current: Bool, width: Double)] = [
+            (.added, false, 3), (.changed, false, 3), (.removed, false, 9), (.changed, true, 5),
+        ]
+        for style in styles {
+            let marks = ([1] + codeLines).map {
+                PreviewWebView.ChangeMark(firstLine: $0, lineCount: 1, kind: style.kind)
+            }
+            try await set(marks, in: webView)
+            let paragraph = try await geometry("> p", in: webView)
+            for line in codeLines {
+                if style.current { try await set(marks, current: line, in: webView) }
+                let mark = try await geometry("> pre[data-line='\(line)']", in: webView)
+                #expect(mark.offset == -14)
+                #expect(abs(mark.left - paragraph.left) <= 0.5)
+                #expect(mark.right < mark.boxLeft)
+                #expect(mark.width == style.width)
+            }
+        }
+        let clipping = try await webView.callAsyncJavaScript("""
+            const clipping = [];
+            for (const owner of document.querySelectorAll("#content > pre.md-change")) {
+              for (let el = owner; el; el = el.parentElement) {
+                const css = getComputedStyle(el);
+                if (css.overflowX !== "visible" || css.overflowY !== "visible" ||
+                    css.clipPath !== "none" || /\\b(paint|strict|content)\\b/.test(css.contain)) {
+                  clipping.push([el.tagName, css.overflowX, css.overflowY, css.clipPath, css.contain].join(" "));
+                }
+                if (el.id === "content") break;
+              }
+            }
+            return clipping;
+            """, contentWorld: .page)
+        #expect(clipping as? [String] == [])
+    }
+
+    private func codeLayout(_ webView: PreviewWKWebView) async throws -> [String: Any] {
+        try await Page.json(webView, """
+            const content = document.querySelector("#content");
+            const blocks = [...content.querySelectorAll(":scope > pre")];
+            const pre = blocks.at(-1);
+            const code = pre.querySelector(":scope > code");
+            const rect = (el) => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; };
+            const preStyle = getComputedStyle(pre);
+            const codeStyle = getComputedStyle(code);
+            return { blocks: blocks.map(rect), code: rect(code), pre: rect(pre),
+                     codeBoxes: blocks.map(block => rect(block.querySelector(":scope > code"))),
+                     scrollWidth: code.scrollWidth, clientWidth: code.clientWidth,
+                     preOverflow: preStyle.overflow, codeOverflow: codeStyle.overflow,
+                     preRadius: preStyle.borderRadius, codeRadius: codeStyle.borderRadius,
+                     padding: preStyle.padding, margin: codeStyle.margin,
+                     before: getComputedStyle(pre, "::before").display,
+                     after: getComputedStyle(pre, "::after").display,
+                     text: content.innerText,
+                     tops: [...content.querySelectorAll("[data-line]")].map(el => el.getBoundingClientRect().top),
+                     height: document.documentElement.scrollHeight };
+            """)
+    }
+
+    /// Moving the scroll container keeps the box and document layout, even after the mark clears.
+    @Test(arguments: ThemeRegistry.reservedIDs.sorted(), [false, true])
+    func markedCodeStillScrollsWithoutMovingTheMarkOrLayout(theme: String, dark: Bool) async throws {
+        defer { Page.closeHosts() }
+        let webView = try await codePage(theme: theme, dark: dark)
+        let before = try await codeLayout(webView)
+        let marks = codeLines.map { PreviewWebView.ChangeMark(firstLine: $0, lineCount: 1, kind: .changed) }
+        try await set(marks, in: webView)
+        let during = try await codeLayout(webView)
+        #expect(try await marked(webView).count == codeLines.count)
+        #expect(during["codeBoxes"] as? [[Double]] == during["blocks"] as? [[Double]])
+        #expect(during["codeRadius"] as? String == during["preRadius"] as? String)
+        #expect(during["preRadius"] as? String == before["preRadius"] as? String)
+        #expect(during["padding"] as? String == "14px 16px")
+        #expect(during["preOverflow"] as? String == "visible")
+        #expect(during["codeOverflow"] as? String == "auto")
+        let width = try #require(during["scrollWidth"] as? Int)
+        let client = try #require(during["clientWidth"] as? Int)
+        #expect(width > client)
+        let mark = try await geometry(longCode, in: webView)
+        let scroll = try await webView.evaluateJavaScript("""
+            (() => {
+              const code = document.querySelector("#content > pre:last-child > code");
+              code.scrollLeft = 100;
+              return code.scrollLeft;
+            })()
+            """)
+        #expect(scroll as? Int == 100)
+        #expect(try await geometry(longCode, in: webView).left == mark.left)
+
+        try await set([], in: webView)
+        let after = try await codeLayout(webView)
+        #expect(try await marked(webView).isEmpty)
+        for state in [during, after] {
+            #expect(state["blocks"] as? [[Double]] == before["blocks"] as? [[Double]])
+            #expect(state["text"] as? String == before["text"] as? String)
+            #expect(state["tops"] as? [Double] == before["tops"] as? [Double])
+            #expect(state["height"] as? Int == before["height"] as? Int)
+        }
+        #expect(after["preOverflow"] as? String == before["preOverflow"] as? String)
+        #expect(after["codeOverflow"] as? String == before["codeOverflow"] as? String)
+        #expect(after["code"] as? [Double] == before["code"] as? [Double])
+    }
+
+    /// A deletion at EOF shares the last block with an edit without replacing its line.
+    @Test(arguments: ThemeRegistry.reservedIDs.sorted(), [false, true])
+    func aCodeBlockCanShowALineAndADeletionTriangle(theme: String, dark: Bool) async throws {
+        defer { Page.closeHosts() }
+        let webView = try await codePage(theme: theme, dark: dark)
+        let deletion = PreviewWebView.ChangeMark(firstLine: 16, lineCount: 1, kind: .removed)
+        try await set([deletion], in: webView)
+        let removed = try await Page.json(webView, """
+            const pre = document.querySelector("#content > pre:last-child");
+            const mark = getComputedStyle(pre, "::before");
+            return { x: mark.left, y: mark.top, width: mark.width, height: mark.height,
+                     clip: mark.clipPath, color: mark.backgroundColor,
+                     after: getComputedStyle(pre, "::after").content };
+            """)
+        #expect(removed["x"] as? String == "-14px")
+        #expect(removed["y"] as? String == "-6px")
+        #expect(removed["width"] as? String == "9px")
+        #expect(removed["height"] as? String == "12px")
+        #expect(removed["clip"] as? String == "polygon(0px 0px, 100% 50%, 0px 100%)")
+        #expect(removed["after"] as? String == "none")
+
+        for kind in [PreviewWebView.ChangeMark.Kind.changed, .added] {
+            try await set([
+                .init(firstLine: 1, lineCount: 1, kind: kind),
+                .init(firstLine: 14, lineCount: 1, kind: kind),
+                deletion,
+            ], in: webView)
+            let state = try await Page.json(webView, """
+                const pre = document.querySelector("#content > pre:last-child");
+                const p = document.querySelector("#content > p");
+                const line = getComputedStyle(pre, "::before");
+                const triangle = getComputedStyle(pre, "::after");
+                const paragraph = getComputedStyle(p, "::before");
+                return { lineWidth: line.width, lineClip: line.clipPath, lineTop: line.top, lineBottom: line.bottom,
+                         lineColor: line.backgroundColor, lineImage: line.backgroundImage,
+                         paragraphColor: paragraph.backgroundColor, paragraphImage: paragraph.backgroundImage,
+                         position: triangle.position, x: triangle.left, y: triangle.top,
+                         width: triangle.width, height: triangle.height, clip: triangle.clipPath,
+                         color: triangle.backgroundColor, content: triangle.content };
+                """)
+            #expect(state["lineWidth"] as? String == "3px")
+            #expect(state["lineClip"] as? String == "none")
+            #expect(state["lineTop"] as? String == "0px")
+            #expect(state["lineBottom"] as? String == "0px")
+            let image = try #require(state["lineImage"] as? String)
+            #expect(image == state["paragraphImage"] as? String)
+            #expect(state["lineColor"] as? String == state["paragraphColor"] as? String)
+            if kind == .changed {
+                #expect(image.contains("repeating-linear-gradient"))
+            } else {
+                #expect(image == "none")
+            }
+            #expect(state["position"] as? String == "absolute")
+            #expect(state["x"] as? String == "-14px")
+            #expect(state["y"] as? String == "-6px")
+            #expect(state["width"] as? String == "9px")
+            #expect(state["height"] as? String == "12px")
+            #expect(state["clip"] as? String == removed["clip"] as? String)
+            #expect(state["color"] as? String == removed["color"] as? String)
+            #expect(state["content"] as? String != "none")
+        }
+    }
+
+    /// Sample the gutter in WebKit's painted output, including the triangle above the block. The
+    /// display's colour management shifts the exact values, so a pixel counts by its dominant
+    /// channels, and the same pixel with no mark must not.
+    @Test func codeBlockMarksPaintOutsideTheBlock() async throws {
+        defer { Page.closeHosts() }
+        let webView = try await codePage()
+        let box = try #require(try await webView.evaluateJavaScript(
+            ##"(() => { const r = document.querySelector("#content > pre").getBoundingClientRect(); return [r.left, r.top]; })()"##) as? [Double])
+        let (left, top) = (box[0], box[1])
+
+        func pixel(x: Double, y: Double) async throws -> [Double] {
+            let configuration = WKSnapshotConfiguration()
+            configuration.rect = NSRect(x: x, y: y, width: 1, height: 2)
+            let image = try await webView.takeSnapshot(configuration: configuration)
+            let data = try #require(image.tiffRepresentation)
+            let bitmap = try #require(NSBitmapImageRep(data: data))
+            let sample = try #require(bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh / 2))
+            let color = try #require(sample.usingColorSpace(.sRGB))
+            return [color.redComponent, color.greenComponent, color.blueComponent].map { $0 * 255 }
+        }
+        let isBlue = { (c: [Double]) in c[2] - c[0] >= 120 && c[2] - c[1] >= 60 }
+        let isRed = { (c: [Double]) in c[0] - c[1] >= 120 && c[0] - c[2] >= 120 }
+
+        let probes: [(kind: PreviewWebView.ChangeMark.Kind, y: Double, painted: ([Double]) -> Bool)] = [
+            (.changed, top + 1, isBlue),   // the dashed line's first dash, beside the block
+            (.removed, top - 5, isRed),    // the triangle, above the block's top edge
+        ]
+        for probe in probes {
+            try await set([], in: webView)
+            let x = left - 14 + 1   // inside the 3 px line, 11-14 px left of the block
+            let bare = try await pixel(x: x, y: probe.y)
+            #expect(!probe.painted(bare), "\(probe.kind) with no mark: \(bare)")
+            try await set([.init(firstLine: 3, lineCount: 1, kind: probe.kind)], in: webView)
+            let marked = try await pixel(x: x, y: probe.y)
+            #expect(probe.painted(marked), "\(probe.kind): \(marked)")
+        }
+    }
+
+    /// Print keeps the original code layout and hides both marks, including the second triangle.
+    @Test func printedCodeKeepsItsUnmarkedLayout() async throws {
+        defer { Page.closeHosts() }
+        let webView = try await codePage()
+        webView.mediaType = "print"
+        let before = try await codeLayout(webView)
+        try await set([
+            .init(firstLine: 14, lineCount: 1, kind: .changed),
+            .init(firstLine: 16, lineCount: 1, kind: .removed),
+        ], in: webView)
+        #expect(try await marked(webView) == ["PRE 14 16 md-change md-change-changed md-change-removed"])
+        let during = try await codeLayout(webView)
+        #expect(during["codeOverflow"] as? String == "visible")
+        #expect(during["margin"] as? String == "0px")
+        #expect(during["padding"] as? String == "14px 16px")
+        #expect(during["before"] as? String == "none")
+        #expect(during["after"] as? String == "none")
+        #expect(during["pre"] as? [Double] == before["pre"] as? [Double])
+        #expect(during["code"] as? [Double] == before["code"] as? [Double])
     }
 
     // MARK: List mark geometry (mars-dawn#358 S5)
