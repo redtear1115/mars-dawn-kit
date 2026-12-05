@@ -75,3 +75,38 @@ With `--json`, failures are usually `{"ok": false, "error": …, "message": …}
 - [skill/SKILL.md](skill/SKILL.md) — installable agent skill
 - [CONTRIBUTING.md](CONTRIBUTING.md) / [RELEASING.md](RELEASING.md) — contributing and cutting a release
 - Site: https://marsdawn.southern-light.dev/
+
+## Contributing agents
+
+Run `.github/scripts/swiftlint-strict.sh` from the repository root before handoff. CI and pre-commit use this command. Do not add `--config`, which skips nested configs.
+
+- `force_try` and `force_cast` block in all linted Swift files.
+- `force_unwrapping` blocks in `Sources/` and the root `Package.swift`. Nested configs exempt `Tests/` and `Scripts/` from this rule.
+- `TODO` and `FIXME` without an issue number block in every linted Swift file, including inside strings. `// TODO(#123):` passes.
+- Use suppressions only in the form `// swiftlint:disable:next <rule> — <reason> (#issue)`. Never suppress rules file-wide.
+
+Structural limits print as warnings and do not block. There is no ratchet or base-branch comparison. The limits are 600 lines per file, 250 lines per type body, 60 lines per function body, cyclomatic complexity of 12, type nesting of 2, and function nesting of 4.
+
+Enable the pre-commit hook locally.
+
+```sh
+git config core.hooksPath .githooks
+```
+
+`.swiftlint.baseline.json` holds existing `force_try`, `force_cast`, and `force_unwrapping` violations only. Never add entries to silence a new violation. The regeneration command also records new violations, and CI cannot tell them apart. Review the baseline diff in every PR that touches it. Entries should only be removed or have their file path changed.
+
+```sh
+rm .swiftlint.baseline.json
+swiftlint lint --no-cache --only-rule force_try --only-rule force_cast --only-rule force_unwrapping --write-baseline .swiftlint.baseline.json
+```
+
+SwiftLint matches baseline entries by path, so moving or renaming a file that has entries makes the check fail. Do not regenerate the baseline for that; rewrite the path in it, once per renamed file, in the same commit as the rename. Set `OLD` and `NEW` to the repository-relative paths (the JSON stores each slash as `\/`; the command handles that).
+
+```sh
+OLD=Sources/MarsDawnExport/DocumentExporter.swift \
+NEW=Sources/MarsDawnExport/RenamedExporter.swift \
+perl -pi -e '
+    BEGIN { ($old, $new) = map { s{/}{\\/}gr } @ENV{"OLD", "NEW"} }
+    s{"file":"\Q$old\E"}{"file":"$new"}g;
+' .swiftlint.baseline.json
+```

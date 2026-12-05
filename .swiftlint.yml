@@ -1,0 +1,35 @@
+disabled_rules:
+  - identifier_name
+  - trailing_comma
+  - todo
+
+opt_in_rules:
+  - force_unwrapping
+  - implicitly_unwrapped_optional
+
+excluded:
+  - .build
+  - Tests/**/Goldens
+  - '**/Resources'
+
+line_length: [160]
+force_unwrapping:
+  severity: error
+implicitly_unwrapped_optional: warning
+force_try: error
+force_cast: error
+
+# Only the lint scripts' checks block. Structural limits are advice.
+file_length:
+  warning: 600
+type_body_length:
+  warning: 250
+function_body_length:
+  warning: 60
+cyclomatic_complexity:
+  warning: 12
+nesting:
+  type_level:
+    warning: 2
+  function_level:
+    warning: 4
