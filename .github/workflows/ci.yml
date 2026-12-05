@@ -19,7 +19,8 @@ concurrency:
 jobs:
   changes:
     runs-on: ubuntu-latest
-    # Provisional until measured in this layout (mars-dawn-kit#272); checkout and diff take seconds.
+    # Measured 4 to 6 seconds. The 5-minute floor allows for a slow checkout and is not a
+    # multiple of the measurement.
     timeout-minutes: 5
     permissions:
       contents: read
@@ -74,12 +75,14 @@ jobs:
       matrix:
         runner: [macos-15, macos-26]
     runs-on: ${{ matrix.runner }}
-    # Timeouts are provisional until measured in this layout (mars-dawn-kit#272): about 1.5 x
-    # the P90 of the same steps in the last 30 successful runs before the split (2026-12-06),
-    # all uncached and with the full release pass (pull request into main, push to main, tag).
-    # macos-15 build, debug suites, PDF corpus and CLI exports: P90 41.0 min, max 43.3.
+    # Timeouts are calibrated (mars-dawn-kit#272): the larger of 1.3 x the longest job measured in
+    # this layout and, divided by 0.8, the longest time the same steps took in the last 30
+    # successful runs before the split plus 0.5 min of job setup; rounded up to a multiple of 5.
+    # Measured on run 47550301511, one attempt with every cache missed (the worst case; a tag
+    # build never has a cache) and one with every cache hit. Queue time doesn't count against a
+    # timeout. debug: longest job 38.7 min (macos-15, cache miss); before the split, 43.3 min.
     # A nesting or table regression hangs rather than fails, so don't wait the 6-hour default.
-    timeout-minutes: 65
+    timeout-minutes: 55
     permissions:
       contents: read
     env:
@@ -155,9 +158,9 @@ jobs:
       matrix:
         runner: [macos-15, macos-26]
     runs-on: ${{ matrix.runner }}
-    # Provisional, same basis as `debug` above.
-    # macos-15 full release pass, PDF corpus and CLI exports: P90 37.3 min, max 39.8.
-    timeout-minutes: 60
+    # Same rule as `debug`. release: longest job 37.9 min (macos-15, cache miss); before the
+    # split, 39.8 min.
+    timeout-minutes: 55
     permissions:
       contents: read
     env:
@@ -266,7 +269,7 @@ jobs:
       matrix:
         runner: [macos-15, macos-26]
     runs-on: ubuntu-latest
-    # Provisional until measured in this layout (mars-dawn-kit#272); the gate takes seconds.
+    # Measured 2 to 4 seconds. Same 5-minute floor as `changes`.
     timeout-minutes: 5
     permissions: {}
     steps:
@@ -339,9 +342,9 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     runs-on: macos-26
-    # Provisional, same basis as `debug` above. The old `ios` and `pdf-goldens` jobs: P90
-    # 1.6 + 4.4 min, max 1.7 + 5.4. 1.5 x P90 is 9; 15 leaves room for a slow uncached build.
-    timeout-minutes: 15
+    # Same rule as `debug`. The longest job took 6.3 min (cache miss). Before the split, the
+    # longest times for the old `ios` and `pdf-goldens` jobs added up to 7.1 min.
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
