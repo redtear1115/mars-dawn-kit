@@ -312,3 +312,5 @@ Both must come back empty (`{}` and `[]`). An advisory for the vendored version 
 until the owner decides. A newer js-yaml is a new vendoring: download the tarball, check it against
 the registry's `dist.integrity`, redo the record, and re-run the direct probes
 (`DataDocumentJSYAMLProbeTests`) and `VendoredJSYAMLTests`.
+
+<!-- kit#310 docs-only probe; not to be merged. -->
