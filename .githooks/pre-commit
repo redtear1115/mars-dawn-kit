@@ -9,7 +9,7 @@ set -eu
 cd "$(git rev-parse --show-toplevel)"
 
 set -- '*.swift' ':(exclude).build/**' ':(exclude)Tests/**/Goldens/**' ':(exclude,glob)**/Resources/**'
-if git diff --cached --quiet --diff-filter=ACM -- "$@"; then
+if git diff --cached --quiet --diff-filter=ACMR -- "$@"; then
     exit 0
 else
     result=$?
@@ -18,5 +18,5 @@ else
     fi
 fi
 
-git diff --cached --name-only -z --diff-filter=ACM -- "$@" |
-    xargs -0 swiftlint lint --strict --baseline .swiftlint.baseline.json --
+git diff --cached --name-only -z --diff-filter=ACMR -- "$@" |
+    xargs -0 .github/scripts/swiftlint-strict.sh .swiftlint.baseline.json --

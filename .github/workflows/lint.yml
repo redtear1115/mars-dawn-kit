@@ -41,7 +41,10 @@ jobs:
           echo "$install_dir/bin" >> "$GITHUB_PATH"
 
       - name: Lint against the worktree baseline
-        run: swiftlint lint --strict --baseline .swiftlint.baseline.json
+        run: .github/scripts/swiftlint-strict.sh
+
+      - name: Report structural violations
+        run: swiftlint lint --only-rule file_length --only-rule type_body_length --only-rule function_body_length --only-rule cyclomatic_complexity --only-rule nesting || true
 
       - name: Lint against the base branch baseline
         if: github.event_name == 'pull_request'
@@ -55,7 +58,15 @@ jobs:
           status=$(curl --silent --show-error --location --output "$baseline" --write-out '%{http_code}' \
             "https://raw.githubusercontent.com/$REPOSITORY/$BASE_REF/.swiftlint.baseline.json")
           case "$status" in
-            200) swiftlint lint --strict --baseline "$baseline" ;;
+            200) .github/scripts/swiftlint-strict.sh "$baseline" ;;
             404) echo "Base branch has no SwiftLint baseline yet." ;;
             *) echo "Base baseline download returned HTTP $status." >&2; exit 1 ;;
           esac
+
+      - name: Check structural metrics
+        if: github.event_name == 'pull_request'
+        env:
+          REPOSITORY: ${{ github.repository }}
+          BASE_REF: ${{ github.base_ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 .github/scripts/swiftlint-structure-ratchet.py

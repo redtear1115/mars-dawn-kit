@@ -1,6 +1,7 @@
 disabled_rules:
   - identifier_name
   - trailing_comma
+  - todo
 
 opt_in_rules:
   - force_unwrapping
@@ -17,7 +18,11 @@ force_unwrapping:
 implicitly_unwrapped_optional: warning
 force_try: error
 force_cast: error
-todo: error
+custom_rules:
+  todo_without_issue:
+    severity: error
+    message: Cite an issue, for example TODO(#123).
+    regex: "\\b(?:TODO|FIXME)\\b(?!\\(#\\d+\\))"
 
 file_length:
   warning: 600

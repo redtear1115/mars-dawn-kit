@@ -81,8 +81,16 @@ With `--json`, failures are usually `{"ok": false, "error": …, "message": …}
 Run the strict SwiftLint check from the repository root before handoff.
 
 ```sh
-swiftlint lint --strict --baseline .swiftlint.baseline.json
+.github/scripts/swiftlint-strict.sh
 ```
+
+When checking against a base branch, set `REPOSITORY`, `BASE_REF`, and `BASE_SHA` and also run the following command.
+
+```sh
+python3 .github/scripts/swiftlint-structure-ratchet.py
+```
+
+The ratchet gates file length, type body length, function body length, cyclomatic complexity, and nesting independently of baseline text matching.
 
 To enable the repository's pre-commit hook locally, run the following command.
 
@@ -92,6 +100,6 @@ git config core.hooksPath .githooks
 
 - Do not add `try!`, `as!`, or force-unwrapping in `Sources/`.
 - Use a lint suppression only in the form `// swiftlint:disable:next <rule> — <reason> (#issue)`. Do not disable rules file-wide.
-- Cite an issue in every TODO, for example `// TODO(#123): …`.
+- `// TODO(#123):` is allowed. A bare TODO or FIXME is an error.
 - Keep new files at 600 lines or fewer and new functions at 60 lines or fewer. Do not lengthen files or functions already over those limits.
 - `.swiftlint.baseline.json` may only shrink. Never add baseline entries to silence a new violation.

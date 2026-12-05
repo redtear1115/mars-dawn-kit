@@ -1,3 +1,5 @@
 # Same nested override as Tests/.swiftlint.yml. See that file.
+# The built-in todo rule stays off in this tree.
 disabled_rules:
   - force_unwrapping
+  - todo
