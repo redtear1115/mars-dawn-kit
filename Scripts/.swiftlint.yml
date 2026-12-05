@@ -1,0 +1,3 @@
+# Same nested override as Tests/.swiftlint.yml. See that file.
+disabled_rules:
+  - force_unwrapping

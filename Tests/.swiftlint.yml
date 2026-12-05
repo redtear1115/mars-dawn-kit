@@ -1,0 +1,5 @@
+# Child of the root config. Do not add parent_config or opt_in_rules:
+# SwiftLint ignores parent_config in a nested file, and restating opt_in_rules
+# drops the root rule set. Omitting force_unwrapping here keeps that rule on Sources/ only.
+disabled_rules:
+  - force_unwrapping

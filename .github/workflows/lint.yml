@@ -1,0 +1,61 @@
+name: SwiftLint
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Install SwiftLint 0.65.1
+        shell: bash
+        run: |
+          install_dir=$(mktemp -d "${RUNNER_TEMP}/swiftlint.XXXXXX")
+          archive="$install_dir/swiftlint_linux_amd64.zip"
+          curl --fail --silent --show-error --location \
+            https://github.com/realm/SwiftLint/releases/download/0.65.1/swiftlint_linux_amd64.zip \
+            --output "$archive"
+          printf '%s  %s\n' caeed6f4a679c35539ffaf124f6c4ab4a8416917f7d8796279dc52b74026059d "$archive" |
+            sha256sum --check
+          unzip -q "$archive" -d "$install_dir"
+          # The zip's `swiftlint` binary needs libcurl. `swiftlint-static` does not.
+          binary=$(find "$install_dir" -type f -name swiftlint-static -print -quit)
+          test -n "$binary"
+          chmod +x "$binary"
+          version=$("$binary" version)
+          printf '%s\n' "$version"
+          test "$version" = 0.65.1
+          mkdir -p "$install_dir/bin"
+          cp "$binary" "$install_dir/bin/swiftlint"
+          echo "$install_dir/bin" >> "$GITHUB_PATH"
+
+      - name: Lint against the worktree baseline
+        run: swiftlint lint --strict --baseline .swiftlint.baseline.json
+
+      - name: Lint against the base branch baseline
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          REPOSITORY: ${{ github.repository }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          baseline=$(mktemp "${RUNNER_TEMP:-/tmp}/.swiftlint.base.XXXXXX")
+          trap 'rm -f "$baseline"' EXIT
+          status=$(curl --silent --show-error --location --output "$baseline" --write-out '%{http_code}' \
+            "https://raw.githubusercontent.com/$REPOSITORY/$BASE_REF/.swiftlint.baseline.json")
+          case "$status" in
+            200) swiftlint lint --strict --baseline "$baseline" ;;
+            404) echo "Base branch has no SwiftLint baseline yet." ;;
+            *) echo "Base baseline download returned HTTP $status." >&2; exit 1 ;;
+          esac

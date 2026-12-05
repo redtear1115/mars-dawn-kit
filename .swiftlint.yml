@@ -1,0 +1,36 @@
+disabled_rules:
+  - identifier_name
+  - trailing_comma
+
+opt_in_rules:
+  - force_unwrapping
+  - implicitly_unwrapped_optional
+
+excluded:
+  - .build
+  - Tests/**/Goldens
+  - '**/Resources'
+
+line_length: [160]
+force_unwrapping:
+  severity: error
+implicitly_unwrapped_optional: warning
+force_try: error
+force_cast: error
+todo: error
+
+file_length:
+  warning: 600
+  error: 1000
+function_body_length:
+  warning: 60
+  error: 120
+cyclomatic_complexity:
+  warning: 12
+  error: 20
+nesting:
+  type_level:
+    warning: 2
+  function_level:
+    warning: 4
+
