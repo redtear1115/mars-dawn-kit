@@ -17,29 +17,151 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
+  changes:
+    runs-on: ubuntu-latest
+    # Provisional until measured in this layout (mars-dawn-kit#272); checkout and diff take seconds.
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      docs_only: ${{ steps.classify.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request'
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Classify changed files
+        id: classify
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" != pull_request ]] || ! git rev-parse --verify --quiet HEAD^2 >/dev/null; then
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # The PR merge commit's first parent is the base, so this covers the whole PR.
+          changed="$RUNNER_TEMP/changed-files"
+          git diff --no-renames --name-only -z HEAD^1 HEAD > "$changed"
+          docs_only=false
+          if [[ -s "$changed" ]]; then
+            docs_only=true
+          fi
+
+          # CLITests.theStoreLinkIsTheRealListing, NodeBudgetTests and MarkdownNestingTests
+          # read README.md. SkillTests compares skill/SKILL.md byte for byte. Tests/ holds
+          # Markdown fixtures and golden corpora. Sources/ contains build inputs.
+          # A test that starts reading another Markdown file must add it to this list.
+          while IFS= read -r -d '' file; do
+            case "$file" in
+              README.md|Sources/*|Tests/*|skill/*) reason="used by the build or tests" ;;
+              *.md) continue ;;
+              *) reason="not a Markdown file" ;;
+            esac
+            printf '%q: %s\n' "$file" "$reason"
+            docs_only=false
+          done < "$changed"
+          echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
+
+  debug:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     # macOS 15 is the package's floor; macOS 26 is what the app ships on.
     strategy:
       fail-fast: false
       matrix:
         runner: [macos-15, macos-26]
     runs-on: ${{ matrix.runner }}
+    # Timeouts are provisional until measured in this layout (mars-dawn-kit#272): about 1.5 x
+    # the P90 of the same steps in the last 30 successful runs before the split (2026-12-06),
+    # all uncached and with the full release pass (pull request into main, push to main, tag).
+    # macos-15 build, debug suites, PDF corpus and CLI exports: P90 41.0 min, max 43.3.
     # A nesting or table regression hangs rather than fails, so don't wait the 6-hour default.
-    # 50, not 30: by 0.6.2 macos-15 already took about 27 minutes (debug and release suites plus
-    # the CLI exports), so the next suite added tipped it over 30 and the run was cancelled.
-    # Main's #165 (3d0c948) had raised it to 45 for the 20k-element DetailsPageTests A17
-    # measurements, which run in both the debug and release passes; 50 covers both.
-    # 70, not 50: the JSON/YAML tree page (#128) added WebKit suites that run in both passes, and
-    # macos-15 hit 50 twice in the release pass with every test passing (run 39231688388).
-    # 90, not 70: macos-15 succeeded in 52 to 68 minutes across the last 12 successful runs.
-    # Run 42047469590 (kit#263) reached 70 in its last PDF corpus step with every step until then
-    # passing. That step had run 3.2 minutes and normally takes 2 to 3 minutes, so the job was slow,
-    # not hung. Splitting the PDF corpus into its own job would not help: both corpus steps
-    # together take about 6 minutes of macos-15's time, and a new job has to build again.
-    timeout-minutes: 90
+    timeout-minutes: 65
     permissions:
       contents: read
     env:
+      CONFIG: debug
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # swift-tools 6.2 needs Xcode 26, which isn't the default on the macOS 15 image.
+      - name: Use Xcode 26
+        run: |
+          set -euo pipefail
+          app=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
+          echo "Selecting $app"
+          sudo xcode-select -s "$app"
+      - name: Read Xcode version
+        id: xcode
+        run: |
+          set -euo pipefail
+          version=$(xcodebuild -version)
+          printf 'version=%s-%s\n' "$(awk 'NR == 1 {print $2}' <<<"$version")" "$(awk 'NR == 2 {print $3}' <<<"$version")" >> "$GITHUB_OUTPUT"
+      # One cache per runner image, Xcode build, Package.resolved and configuration. A key that
+      # hits is not saved again. A tag build neither reads nor writes it: the tagged tree is
+      # compiled from nothing.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.ref_type != 'tag'
+        with:
+          path: .build
+          key: spm-${{ matrix.runner }}-${{ runner.arch }}-xcode${{ steps.xcode.outputs.version }}-debug-${{ hashFiles('Package.resolved') }}
+      - run: swift --version
+      - run: swift build
+      # Not in parallel: the hosted runners have 3 CPUs, and with every suite running at once the
+      # WebKit suites time out waiting for their pages and the timing-budget tests miss their
+      # budgets. Run alone they pass (checked on both runners in #22), and so does the whole
+      # suite run serially.
+      #
+      # The PDF corpus runs in a process of its own. Its long and fallback-boundary exports lift
+      # the process's peak memory past 2 GB on the hosted runners, and TableBudgetTests checks
+      # that same process-wide peak, so sharing a process failed it without any table regressing.
+      - run: swift test --no-parallel --skip 'MarsDawnExportTests\.PDFCorpus'
+      - run: swift test --no-parallel --filter 'MarsDawnExportTests\.PDFCorpus'
+      # Two groups of tests don't run here, so the CLI covers their ground on the real system:
+      # the gate's tests, which macOS 15's Concurrency runtime kills (mars-dawn-kit#26), and the
+      # wall-clock budgets, which a shared 3-CPU runner can't measure (mars-dawn-kit#15). These
+      # exports drive the parsing worker, the nesting budget and the math extractor end to end.
+      - &export-cli
+        name: Export documents through the CLI
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d)
+          printf '# Title\n\nInline $E=mc^2$ and a block:\n\n$$\n\\int_0^1 x\\,dx\n$$\n' > "$work/math.md"
+          printf -- '---\ntitle: Front matter\n---\n\n# Body\n\nText.\n' > "$work/front.md"
+          python3 -c "print('> ' * 250 + 'deep')" > "$work/deep.md"
+          swift build -c "$CONFIG" --product marsdawn
+          cli="$(swift build -c "$CONFIG" --show-bin-path)/marsdawn"
+          for doc in math front deep; do
+            MARSDAWN_APP_PATH=/nonexistent "$cli" export "$work/$doc.md" -o "$work/$doc-$CONFIG.pdf" --json
+            head -c 5 "$work/$doc-$CONFIG.pdf" | grep -q '%PDF-'
+          done
+          # theme css / theme preview (#139): the website's gallery renders previews on this
+          # runner image, so the real binary must render a PNG here, headless.
+          theme=Sources/MarsDawnThemes/Resources/Themes/vivid/theme.json
+          "$cli" theme css "$theme" --json | grep -q '"ok":true'
+          "$cli" theme preview "$theme" --appearance dark -o "$work/vivid-$CONFIG.png" --width 800 --json
+          test "$(head -c 8 "$work/vivid-$CONFIG.png" | xxd -p)" = 89504e470d0a1a0a
+          echo "CLI exports and theme previews fine in $CONFIG"
+
+  release:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-26]
+    runs-on: ${{ matrix.runner }}
+    # Provisional, same basis as `debug` above.
+    # macos-15 full release pass, PDF corpus and CLI exports: P90 37.3 min, max 39.8.
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      CONFIG: release
       # The release pass on pull requests (see the steps below). A suite added here must exist:
       # the step before the pass fails on a name that matches no test.
       RELEASE_SUITES: >-
@@ -78,33 +200,32 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # swift-tools 6.2 needs Xcode 26, which isn't the default on the macOS 15 image.
       - name: Use Xcode 26
         run: |
           set -euo pipefail
           app=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
           echo "Selecting $app"
           sudo xcode-select -s "$app"
+      - name: Read Xcode version
+        id: xcode
+        run: |
+          set -euo pipefail
+          version=$(xcodebuild -version)
+          printf 'version=%s-%s\n' "$(awk 'NR == 1 {print $2}' <<<"$version")" "$(awk 'NR == 2 {print $3}' <<<"$version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.ref_type != 'tag'
+        with:
+          path: .build
+          key: spm-${{ matrix.runner }}-${{ runner.arch }}-xcode${{ steps.xcode.outputs.version }}-release-${{ hashFiles('Package.resolved') }}
       - run: swift --version
-      - run: swift build
-      # Not in parallel: the hosted runners have 3 CPUs, and with every suite running at once the
-      # WebKit suites time out waiting for their pages and the timing-budget tests miss their
-      # budgets. Run alone they pass (checked on both runners in #22), and so does the whole
-      # suite run serially.
-      #
-      # The PDF corpus runs in a process of its own. Its long and fallback-boundary exports lift
-      # the process's peak memory past 2 GB on the hosted runners, and TableBudgetTests checks
-      # that same process-wide peak, so sharing a process failed it without any table regressing.
-      - run: swift test --no-parallel --skip 'MarsDawnExportTests\.PDFCorpus'
-      - run: swift test --no-parallel --filter 'MarsDawnExportTests\.PDFCorpus'
       # Release builds inline more, so stack use per nesting level differs from debug. On a pull
-      # request the release pass runs only the suites where the configuration changes what is
-      # measured: the deepest-nesting and stack-margin suites, the budget and cost suites whose
-      # bounds are written for release, and the suites with `#if DEBUG` branches. The rest repeated
-      # the debug pass and took about 25 of macos-15's 60 minutes. A pull request into main (a
-      # release branch going out), a push to main and a tag still run the whole release pass, so a
-      # release is checked in full before it reaches main, and every tag has had every suite in
-      # both configurations.
+      # request into a branch other than main the release pass runs only the suites where the
+      # configuration changes what is measured: the deepest-nesting and stack-margin suites, the
+      # budget and cost suites whose bounds are written for release, and the suites with
+      # `#if DEBUG` branches. The rest repeated the debug pass and took about 25 of macos-15's
+      # 60 minutes. A pull request into main (a release branch going out), a push to main and a
+      # tag still run the whole release pass, so a release is checked in full before it reaches
+      # main, and every tag has had every suite in both configurations.
       #
       # The Unicode scalar sweeps (ScalarEscaperTests, ScalarRendererTests: every scalar, about
       # three minutes) run in the debug pass only. They test grapheme rules, which come from the
@@ -132,32 +253,40 @@ jobs:
         if: github.event_name != 'pull_request' || github.base_ref == 'main'
         run: swift test -c release --no-parallel --skip 'MarsDawnExportTests\.PDFCorpus|MarsDawnKitTests\.Scalar(Escaper|Renderer)Tests'
       - run: swift test -c release --no-parallel --filter 'MarsDawnExportTests\.PDFCorpus'
-      # Two groups of tests don't run here, so the CLI covers their ground on the real system:
-      # the gate's tests, which macOS 15's Concurrency runtime kills (mars-dawn-kit#26), and the
-      # wall-clock budgets, which a shared 3-CPU runner can't measure (mars-dawn-kit#15). These
-      # exports drive the parsing worker, the nesting budget and the math extractor end to end.
-      - name: Export documents through the CLI
+      - *export-cli
+
+  test:
+    # Debug and release each aggregate both runners. Either OS failing turns both test checks
+    # red; the debug and release checks say which. Requiring this gate keeps the release pass
+    # blocking merges without changing the ruleset.
+    needs: [changes, debug, release]
+    if: always()
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-26]
+    runs-on: ubuntu-latest
+    # Provisional until measured in this layout (mars-dawn-kit#272); the gate takes seconds.
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Check CI results
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
+          DEBUG_RESULT: ${{ needs.debug.result }}
+          RELEASE_RESULT: ${{ needs.release.result }}
         run: |
           set -euo pipefail
-          work=$(mktemp -d)
-          printf '# Title\n\nInline $E=mc^2$ and a block:\n\n$$\n\\int_0^1 x\\,dx\n$$\n' > "$work/math.md"
-          printf -- '---\ntitle: Front matter\n---\n\n# Body\n\nText.\n' > "$work/front.md"
-          python3 -c "print('> ' * 250 + 'deep')" > "$work/deep.md"
-          for config in debug release; do
-            swift build -c $config --product marsdawn
-            cli="$(swift build -c $config --show-bin-path)/marsdawn"
-            for doc in math front deep; do
-              MARSDAWN_APP_PATH=/nonexistent "$cli" export "$work/$doc.md" -o "$work/$doc-$config.pdf" --json
-              head -c 5 "$work/$doc-$config.pdf" | grep -q '%PDF-'
-            done
-            # theme css / theme preview (#139): the website's gallery renders previews on this
-            # runner image, so the real binary must render a PNG here, headless.
-            theme=Sources/MarsDawnThemes/Resources/Themes/vivid/theme.json
-            "$cli" theme css "$theme" --json | grep -q '"ok":true'
-            "$cli" theme preview "$theme" --appearance dark -o "$work/vivid-$config.png" --width 800 --json
-            test "$(head -c 8 "$work/vivid-$config.png" | xxd -p)" = 89504e470d0a1a0a
-          done
-          echo "CLI exports and theme previews fine in debug and release"
+          if [[ "$DEBUG_RESULT" == success && "$RELEASE_RESULT" == success ]]; then
+            exit 0
+          fi
+          if [[ "$CHANGES_RESULT" == success && "$DOCS_ONLY" == true &&
+                "$DEBUG_RESULT" == skipped && "$RELEASE_RESULT" == skipped ]]; then
+            exit 0
+          fi
+          echo "::error::changes=$CHANGES_RESULT docs_only=$DOCS_ONLY debug=$DEBUG_RESULT release=$RELEASE_RESULT"
+          exit 1
 
   version-matches-tag:
     # `marsdawn --version` is how a script decides whether a feature exists, so a build that
@@ -205,41 +334,14 @@ jobs:
           fi
           echo "The tag and the binary agree."
 
-  pdf-goldens:
-    # Tier 4 of the PDF corpus (redtear1115/mars-dawn#2): per-macOS-major-version goldens. Its own job, so a
-    # drift shows up as its own failure instead of failing inside the `test` matrix, whose PDFCorpus
-    # run skips the goldens (they need MARSDAWN_PDF_GOLDENS). A runner-image update with no difference
-    # stays green; one with a difference fails as a golden mismatch naming both builds. This job
-    # compares Goldens/macos-26/ only; see the "Record PDF goldens" workflow and the README's "The PDF
-    # export golden corpus" for the drift policy.
-    # GitHub has no macos-27 runner, so a change that breaks macOS 27's goldens doesn't turn CI red.
-    # On a Mac running 27, record with
-    # MARSDAWN_PDF_GOLDENS=1 MARSDAWN_UPDATE_GOLDENS=1 swift test --no-parallel --filter PDFCorpus/golden
-    # and compare with the same command without MARSDAWN_UPDATE_GOLDENS.
-    runs-on: macos-26
-    timeout-minutes: 30
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Use Xcode 26
-        run: |
-          set -euo pipefail
-          app=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
-          echo "Selecting $app"
-          sudo xcode-select -s "$app"
-      - run: swift --version
-      - name: Compare the PDF corpus's text with its goldens
-        run: swift test --no-parallel --filter PDFCorpus/golden
-        env:
-          MARSDAWN_PDF_GOLDENS: "1"
-
   ios:
     # The core library still supports iOS 17; make sure it keeps building for it.
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     runs-on: macos-26
-    timeout-minutes: 30
+    # Provisional, same basis as `debug` above. The old `ios` and `pdf-goldens` jobs: P90
+    # 1.6 + 4.4 min, max 1.7 + 5.4. 1.5 x P90 is 9; 15 leaves room for a slow uncached build.
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
@@ -253,5 +355,34 @@ jobs:
           app=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
           echo "Selecting $app"
           sudo xcode-select -s "$app"
+      - name: Read Xcode version
+        id: xcode
+        run: |
+          set -euo pipefail
+          version=$(xcodebuild -version)
+          printf 'version=%s-%s\n' "$(awk 'NR == 1 {print $2}' <<<"$version")" "$(awk 'NR == 2 {print $3}' <<<"$version")" >> "$GITHUB_OUTPUT"
+      # Restore only: the debug job on this runner image owns this key, so its contents don't
+      # depend on which of the two jobs finishes first.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.ref_type != 'tag'
+        with:
+          path: .build
+          key: spm-macos-26-${{ runner.arch }}-xcode${{ steps.xcode.outputs.version }}-debug-${{ hashFiles('Package.resolved') }}
       - run: xcodebuild -version
+      - run: swift --version
+        id: swift_version
       - run: xcodebuild -scheme MarsDawnKit -destination 'generic/platform=iOS' build
+      # Tier 4 of the PDF corpus (redtear1115/mars-dawn#2) compares per-macOS-major-version
+      # goldens. Drift fails this step in the required ios check, even if the iOS build fails,
+      # and the mismatch names both builds. The debug and release corpus runs skip these
+      # goldens because they need MARSDAWN_PDF_GOLDENS.
+      # This runner compares Goldens/macos-26/ only. See the "Record PDF goldens" workflow
+      # and the README's "The PDF export golden corpus" for the drift policy.
+      # GitHub has no macos-27 runner. On a Mac running 27, record with
+      # MARSDAWN_PDF_GOLDENS=1 MARSDAWN_UPDATE_GOLDENS=1 swift test --no-parallel --filter PDFCorpus/golden
+      # and compare with the same command without MARSDAWN_UPDATE_GOLDENS.
+      - name: Compare the PDF corpus's text with its goldens
+        if: ${{ !cancelled() && steps.swift_version.outcome == 'success' }}
+        run: swift test --no-parallel --filter PDFCorpus/golden
+        env:
+          MARSDAWN_PDF_GOLDENS: "1"
