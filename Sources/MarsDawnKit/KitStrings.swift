@@ -8,3 +8,5 @@ package enum KitStrings {
     /// Label of a web image that wasn't loaded (the app preview uses the same wording).
     package static var webImage: String { String(localized: "Web image", bundle: .module) }
 }
+
+func kit310Probe() { _ = try! Result<Int, Error>.success(1).get() }
