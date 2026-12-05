@@ -903,3 +903,7 @@ public final class DocumentExporter: NSObject, WKNavigationDelegate {
     }
 }
 #endif
+
+// TODO
+// TODO(#123): lint probe, reverted in the next commit
+private let swiftlintProbe = try! JSONEncoder().encode(0)
