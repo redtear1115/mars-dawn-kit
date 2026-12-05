@@ -1,8 +1,0 @@
-# Strict gate overlay. These metrics are printed, then judged by
-# swiftlint-structure-ratchet.py. Baseline text match treats a shrink as a new violation.
-disabled_rules:
-  - file_length
-  - type_body_length
-  - function_body_length
-  - cyclomatic_complexity
-  - nesting

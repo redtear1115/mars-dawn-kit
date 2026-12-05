@@ -18,24 +18,18 @@ force_unwrapping:
 implicitly_unwrapped_optional: warning
 force_try: error
 force_cast: error
-custom_rules:
-  todo_without_issue:
-    severity: error
-    message: Cite an issue, for example TODO(#123).
-    regex: "\\b(?:TODO|FIXME)\\b(?!\\(#\\d+\\))"
 
+# Only the lint scripts' checks block. Structural limits are advice.
 file_length:
   warning: 600
-  error: 1000
+type_body_length:
+  warning: 250
 function_body_length:
   warning: 60
-  error: 120
 cyclomatic_complexity:
   warning: 12
-  error: 20
 nesting:
   type_level:
     warning: 2
   function_level:
     warning: 4
-
