@@ -52,24 +52,10 @@ The check refuses an empty value, more than one matching line, and anything that
 Tags are immutable. A mistake gets a new patch tag, never a moved one.
 
 Pushing the tag runs CI against the tagged tree, including a job that builds the CLI and fails if
-`marsdawn --version` doesn't print the tag's own name. Confirm that run passes before publishing:
+`marsdawn --version` doesn't print the tag's own name. Watch that run before you go on to step 3:
 everything after this point -- the checksum, the formula, the bottle -- is built on the assumption
 that the tag is right, and 0.4.0 reached users reporting `0.3.0` because step 1 was skipped and
 nothing between here and `brew install` compared the two.
-
-Pushing the tag normally starts the **tap bump** workflow, which takes the archive checksum,
-updates the formula, and opens a draft tap PR (steps 3, 4, and opening the PR in step 6). The draft
-PR can appear while tag CI is still running. Confirm that the kit's tag CI passes in step 2, run
-the checks in step 5, and follow step 6 for tap checks, independent verification, and publishing.
-
-If automation fails, use the manual steps below or rerun the workflow with the same tag:
-
-```sh
-gh workflow run tap-bump.yml -R redtear1115/mars-dawn-kit -f tag=<tag>
-```
-
-If the tap branch already exists, the run fails. Use that branch's PR. If it has none (an earlier
-run pushed the branch and then failed), open a draft PR for it by hand.
 
 ## 3. Take the archive's checksum
 
@@ -96,6 +82,21 @@ In a branch of the tap, edit `Formula/marsdawn.rb`:
 
 Delete the whole `bottle do ... end` block and any `revision` line. Never write a bottle block by
 hand. The publish run in step 6b writes the new block.
+
+[`.github/scripts/tap-bump.rb`](.github/scripts/tap-bump.rb) makes this edit for you. It needs no
+token, secret or network access: run it from a checkout of this repository, with the tap branch
+checked out in your own clone of the tap, and read the diff before you commit.
+
+```sh
+ruby .github/scripts/tap-bump.rb <path to the tap>/Formula/marsdawn.rb "$VERSION" <sha256 from step 3>
+git -C <path to the tap> diff
+```
+
+It rewrites `url` and `sha256` and removes the bottle block and any `revision` line. It stops
+without changing the file if the version is not strictly newer than the formula's, or if the
+formula's `url`, `sha256` or bottle block isn't in the layout it expects. It does not replace the
+checks in step 5. Its tests are `ruby .github/scripts/tap-bump-test.rb`, which the lint workflow
+also runs.
 
 Leave the install layout alone unless you mean to change it. The binary and its resource bundles
 (`*.bundle`: preview page, KaTeX, Mermaid) go into `libexec`, and `bin` gets a `write_exec_script`
@@ -133,8 +134,7 @@ CI does the same on a macOS runner for every pull request (step 6).
 
 ## 6. Open the tap pull request
 
-If **tap bump** already opened a draft PR, use that PR. Otherwise, push the branch and open a
-draft PR against the tap. Its CI (`install-check.yml`) installs the
+Push the branch and open a draft PR against the tap. Its CI (`install-check.yml`) installs the
 formula from source on a macOS runner, runs `brew test` and `brew audit`, and exports a real PDF.
 Before the PR is published it needs two things: all its checks green (step 6b, item 2), and a
 verifier's confirmation of its head commit (step 6b, item 3). The verifier is someone other than
@@ -319,10 +319,10 @@ disabled, enable it the same way.
 
 1. Check the js-yaml advisories, bump the CLI version, run both test suites, and get the owner's
    authorization to tag. Push the tag and confirm that tagged CI passes.
-2. Find the draft tap PR opened by **tap bump**. If needed, take the archive checksum, update
-   the formula, and open the draft PR manually using steps 3, 4, and 6. Run the local formula
-   and export checks in step 5.
-3. Wait for all six tap checks to pass and have an independent verifier confirm the PR head SHA.
+2. Checksum the tag archive. Update the formula's `url` and `sha256`, delete the whole bottle
+   block and any `revision` line, and run the local formula and export checks.
+3. Open a draft tap PR. Wait for all six checks to pass and have an independent verifier confirm
+   the head SHA.
 4. Get the owner's authorization to publish. Dispatch `publish.yml` with the PR number and
    verified head SHA, then check the run, release, closed PR, and formula on `main`.
 5. Run the release pour check and confirm a local reinstall pours. Check the weekly install
@@ -330,31 +330,6 @@ disabled, enable it the same way.
 6. On a Mac, run `brew update && brew info marsdawn` and compare the printed stable version with
    the released tag. This confirms the version only. Use the pour checks in step 6b to verify the
    bottle pours.
-
-## Setting up the tap bump token
-
-1. [Create a fine-grained personal access token](https://github.com/settings/personal-access-tokens/new).
-   Set **Resource owner** to `redtear1115`. Under **Repository access**, choose
-   **Only select repositories** and select `redtear1115/homebrew-tap`. Under
-   **Repository permissions**, grant **Contents** and **Pull requests** both **Read and write**.
-   Leave all other permissions at their defaults. Choose an expiration and record the date,
-   then generate the token.
-2. Save the token as the Actions secret `TAP_BUMP_TOKEN` in
-   [the kit repository's Actions secrets](https://github.com/redtear1115/mars-dawn-kit/settings/secrets/actions/new).
-   You can also run the command below and paste the token at the prompt. Never pass the token
-   value on the command line.
-
-   ```sh
-   gh secret set TAP_BUMP_TOKEN -R redtear1115/mars-dawn-kit
-   ```
-
-3. After the next release tag, confirm that **tap bump** opens a draft PR in the tap and that
-   the tap checks start automatically.
-4. If the token is missing or expired, **tap bump** fails. Follow the manual release steps,
-   then create a new token and update the secret.
-
-For a tag push, the tagged commit must contain `.github/workflows/tap-bump.yml`. Manual dispatch
-requires the workflow file on `main`.
 
 ## Bumping swift-cmark
 

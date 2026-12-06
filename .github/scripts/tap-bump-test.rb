@@ -73,6 +73,14 @@ class TapBumpTest < Minitest::Test
     assert_bumps FORMULA.sub("\n  license", "\n  revision 2\n  license")
   end
 
+  def test_leaves_no_blank_line_before_the_closing_end
+    last = FORMULA.delete_suffix("end\n")
+    assert_bumps "#{last}\n  revision 2\nend\n"
+    assert_bumps "#{last}\n#{BOTTLE}\nend\n"
+    assert_bumps "#{last}\n  revision 2\n\n#{BOTTLE}\nend\n"
+    assert_bumps "#{last}\n  revision 2\nend\n".gsub("\n", "\r\n"), bumped.gsub("\n", "\r\n")
+  end
+
   def test_preserves_crlf
     assert_bumps with_bottle.gsub("\n", "\r\n"), bumped.gsub("\n", "\r\n")
   end

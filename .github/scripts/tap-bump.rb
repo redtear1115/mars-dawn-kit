@@ -41,5 +41,13 @@ removals.sort_by(&:begin).reverse_each do |range|
   next unless i.positive? && lines[i - 1].strip.empty?
 
   lines.delete_at(i) while lines[i] && lines[i].strip.empty?
+  # Nothing indented follows (the class's closing `end`, or the end of the file): the blank line
+  # that separated the removed lines from what came before them would be left dangling, so drop it.
+  next unless lines[i].nil? || lines[i].match?(/\A\S/)
+
+  while i.positive? && lines[i - 1].strip.empty?
+    i -= 1
+    lines.delete_at(i)
+  end
 end
 File.binwrite(path, lines.join)
