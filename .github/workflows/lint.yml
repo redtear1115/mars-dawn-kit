@@ -18,6 +18,9 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Test the formula editor
+        run: ruby .github/scripts/tap-bump-test.rb
+
       - name: Install SwiftLint 0.65.1
         shell: bash
         run: |
