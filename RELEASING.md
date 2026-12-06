@@ -69,6 +69,9 @@ curl -fL -o "marsdawn-$VERSION.tar.gz" \
 shasum -a 256 "marsdawn-$VERSION.tar.gz"
 ```
 
+Use this archive URL and checksum for the formula's source in step 4. Tap CI builds the bottle
+separately, and publishing adds its checksum in step 6b.
+
 ## 4. Update the formula
 
 In a branch of the tap, edit `Formula/marsdawn.rb`:
@@ -77,8 +80,8 @@ In a branch of the tap, edit `Formula/marsdawn.rb`:
   what `test do` compares `marsdawn --version` against.
 - `sha256`: the checksum from step 3.
 
-Change nothing else. Don't edit the `bottle do ... end` block by hand, and don't add one for the
-new version: the publish run in step 6b writes it. The tap PR changes only `url` and `sha256`.
+Delete the whole `bottle do ... end` block and any `revision` line. Never write a bottle block by
+hand. The publish run in step 6b writes the new block.
 
 Leave the install layout alone unless you mean to change it. The binary and its resource bundles
 (`*.bundle`: preview page, KaTeX, Mermaid) go into `libexec`, and `bin` gets a `write_exec_script`
@@ -116,35 +119,43 @@ CI does the same on a macOS runner for every pull request (step 6).
 
 ## 6. Open the tap pull request
 
-Push the branch and open the PR against the tap. Its CI (`install-check.yml`) installs the
+Push the branch and open a draft PR against the tap. Its CI (`install-check.yml`) installs the
 formula from source on a macOS runner, runs `brew test` and `brew audit`, and exports a real PDF.
 Before the PR is published it needs two things: all its checks green (step 6b, item 2), and a
 verifier's confirmation of its head commit (step 6b, item 3). The verifier is someone other than
 the author of the PR: a person, or a bot that did not write it. Publishing is the owner's call, as
-is cutting the tag in step 2. Publishing is not the merge button: the PR is published as in step
-6b, never merged with the button.
+is cutting the tag in step 2. Publish only as described in step 6b. Keep the PR in draft until
+`brew pr-pull` closes it. Never mark it ready for review, press **Merge**, run `gh pr merge`, or
+enable auto-merge.
 
 CI on the PR shows these checks: `install` (workflow `install-check.yml`), and `test-bot`,
 `pour-check (macos-15)`, `pour-check (macos-26)` and `refuses-without-xcode-26` (workflow
-`tests.yml`, named "brew test-bot").
+`tests.yml`, named "brew test-bot"), plus `bottle-version` (workflow "Bottle version", added in
+[homebrew-tap#42](https://github.com/redtear1115/homebrew-tap/pull/42)).
+
+On a PR, `bottle-version` fails if a bottle block's `root_url` doesn't match the version from
+`url` and any formula `revision`. An otherwise valid formula without a bottle block passes on a
+PR. On `main`, the check also fails if the block is missing. It runs on pushes to `main`, daily
+on a schedule, and when manually dispatched on `main`. The publish run pushes with
+`GITHUB_TOKEN`, which triggers no workflows, so the daily run covers that push.
 
 ## 6b. Publish the bottle
 
-A tap PR is published, not merged. The bottle comes from the PR's CI run: publishing downloads it,
-uploads it to a release on the tap, writes the `bottle do` block into the formula, and pushes all of
-it to `main`. The merge button skips all of that and leaves the previous version's `bottle do` block
-on `main`. Nothing stops the button: publishing does not need the PR merged first, and the tap's
-rules for `main` (ruleset "protect main") only block deleting the branch and force-pushing to it,
-not the merge button, so this document is the only guard.
+Dispatch the tap's `publish.yml` workflow to publish the draft PR. There is no `pr-pull` label
+that publishes. The workflow downloads the bottle from the PR's CI run, uploads it to a release on
+the tap, writes the `bottle do` block into the formula, and pushes the commits to `main`.
+Merging skips those steps. The tap's "protect main" ruleset blocks branch deletion and
+force-pushes, and `bottle-version` is not a required status check. It cannot stop the **Merge**
+button.
 
 In this step, `<version>` is the tag from step 2.
 
-1. Check that the PR changes only `url` and `sha256` in `Formula/marsdawn.rb`. If it touches the
-   `bottle do` block, take that change out first.
-2. Wait until the PR's checks are all green: `test-bot`, `pour-check (macos-15)` and
-   `pour-check (macos-26)`, plus `install` and `refuses-without-xcode-26`. `pour-check` is skipped
-   when a PR changes no formula, so a skipped `pour-check` on a version bump is not a pass: find out
-   why. If any check is red, fix it before going on; do not publish.
+1. Check that the draft bump PR updates `url` and `sha256` in `Formula/marsdawn.rb` and removes
+   the whole `bottle do ... end` block and any `revision` line.
+2. Wait until all six checks are green: `test-bot`, `pour-check (macos-15)`,
+   `pour-check (macos-26)`, `install`, `refuses-without-xcode-26`, and `bottle-version`.
+   `pour-check` is skipped when a PR changes no formula. If either pour check is skipped on a
+   version bump, find out why. Fix any red check before publishing.
 3. Read the PR's head SHA, and get the verifier to confirm that commit. Do not press merge. Only
    the commit the verifier confirmed may be published. Set `PR` to the tap PR's number, digits
    only (the number at the end of the PR's URL):
@@ -189,11 +200,11 @@ In this step, `<version>` is the tag from step 2.
    gh api repos/redtear1115/homebrew-tap/contents/Formula/marsdawn.rb -H 'Accept: application/vnd.github.raw'
    ```
 
-   Expected: the release `marsdawn-<version>` exists and lists the file
-   `marsdawn-<version>.arm64_sequoia.bottle.tar.gz`; the PR is `CLOSED` with `mergedAt` null
-   (`pr-pull` closes it; it is not merged); and the formula on `main` has a `bottle do` block whose
-   `root_url` ends in `/releases/download/marsdawn-<version>` and whose `arm64_sequoia` sha256 is
-   new, not the previous version's. A normal release has no `rebuild` line:
+   The release `marsdawn-<version>` should exist and list the arm64 Sequoia bottle. For a normal
+   release, the file is `marsdawn-<version>.arm64_sequoia.bottle.tar.gz`. The PR should be `CLOSED`
+   with `mergedAt` null because `pr-pull` closes it. The formula on `main` should have a `bottle do`
+   block whose `root_url` ends in `/releases/download/marsdawn-<version>` and whose
+   `arm64_sequoia` sha256 matches the published bottle. A normal release has no `rebuild` line.
 
    ```ruby
    bottle do
@@ -202,11 +213,10 @@ In this step, `<version>` is the tag from step 2.
    end
    ```
 
-   A `rebuild 1` line, and the file name `marsdawn-<version>.arm64_sequoia.bottle.1.tar.gz`, appear
-   when `main` already has this version's `url` at the moment the bottle is built. In a normal
-   release `main` still has the previous version, so they are not expected: if you see them, tell
-   the owner. After a merge by mistake (the recovery below) `main` does have the new `url`, so
-   there they are expected.
+   In a normal release, `main` still has the previous version when CI builds the bottle. If you
+   see a `rebuild 1` line or a file named `marsdawn-<version>.arm64_sequoia.bottle.1.tar.gz` in a
+   normal release, tell the owner. Both are expected when recovering from a stale bottle block
+   as described below.
 
 6. Check that a user gets the bottle. Run the tap's release pour check, which installs from the
    published tap on macos-15 and macos-26 and asserts that it poured. As in item 4, `gh run list`
@@ -228,38 +238,44 @@ In this step, `<version>` is the tag from step 2.
    marsdawn --version
    ```
 
-   Expected: the output should contain a line starting
-   `==> Pouring marsdawn-<version>.arm64_sequoia.bottle.tar.gz` (after the recovery below, the file
-   name is `…bottle.1.tar.gz`), and `marsdawn --version` prints `<version>`. If you don't see
+   Expect a line starting `==> Pouring` followed by the published bottle filename. For a normal
+   release, the line is `==> Pouring marsdawn-<version>.arm64_sequoia.bottle.tar.gz`.
+   The `marsdawn --version` command should print `<version>`. If you don't see
    "Pouring" (for example it runs `swift build`, or says 404), something is wrong: don't tell
    anyone the release is out, and tell the owner what `brew` printed.
-   If `main` still has the previous version's `bottle do` block, use the recovery below. The bottle
+   If the bump PR was merged by mistake, use the recovery below. The bottle
    is `arm64_sequoia` only, so an Intel Mac gets no bottle (the formula requires macOS Sequoia or
    newer, and Xcode 26 to build).
 
-**If the PR was already merged by mistake.** `main` has the new `url` and `sha256`, but its
-`bottle do` block still points at the previous version's release, so `brew install` fails with a
-404 for the new version's bottle file, and there is no `marsdawn-<version>` release. This happened
-once: the tap PR for one release was merged with the button, publishing was skipped, and that
-version's bottle 404ed until
-[homebrew-tap#37](https://github.com/redtear1115/homebrew-tap/pull/37) removed the stale block and
-was published. To recover:
+**If the PR was already merged by mistake.** Check the formula on `main` to choose the recovery.
 
-1. Open a new PR against the tap that removes the whole stale `bottle do ... end` block from
-   `Formula/marsdawn.rb` and changes nothing else. Don't write a bottle block for the new version by
-   hand: its sha256 must come from the bottle CI builds.
-2. Wait for all five checks of item 2 above to be green: `test-bot`, `pour-check (macos-15)`,
-   `pour-check (macos-26)`, `install` and `refuses-without-xcode-26`. This run builds the new
-   version's bottle.
-3. Do items 3 and 4 above again for the new PR, with `PR` set to the new PR's number. Read
+**(a) The stale bottle block is still present.** The new `url` and `sha256` are on `main`, but
+the block points at the previous version's release. `brew install` gets a 404 for the new
+version's bottle file. Bump PRs have been merged with the button three times, each time with a
+stale bottle block: 0.6.3 ([homebrew-tap#25](https://github.com/redtear1115/homebrew-tap/pull/25)),
+0.7.7 ([homebrew-tap#36](https://github.com/redtear1115/homebrew-tap/pull/36), recovered by
+[homebrew-tap#37](https://github.com/redtear1115/homebrew-tap/pull/37)) and 0.7.10
+([homebrew-tap#40](https://github.com/redtear1115/homebrew-tap/pull/40)).
+
+Open a draft recovery PR that deletes the whole stale `bottle do ... end` block and any
+`revision` line from `Formula/marsdawn.rb`. Expect `rebuild 1`, the release file
+`marsdawn-<version>.arm64_sequoia.bottle.1.tar.gz`, and a
+`==> Pouring marsdawn-<version>.arm64_sequoia.bottle.1.tar.gz` line.
+
+**(b) The bump PR already removed the bottle block.** There is no bottle download to return a
+404. Users build from source with Xcode 26, and `bottle-version` fails on `main`. Open a draft
+recovery PR with a harmless change to `Formula/marsdawn.rb`, such as adding a comment line, so CI
+builds a bottle. This recovery path has not been exercised yet.
+
+For either recovery PR:
+
+1. Wait for all six checks in item 2 above to pass. This run builds the new version's bottle.
+2. Do items 3 and 4 above again for the new PR, with `PR` set to the new PR's number. Read
    `HEAD_SHA` again: it may still hold the old PR's commit (same terminal) or be empty (a new
    terminal, or item 3 was never run before the merge), and an empty value makes `publish.yml` skip
    the commit check. Check it with `echo`, get the new head confirmed by the verifier, start the
    run, and watch it until it exits 0.
-4. Do items 5 and 6 above. Here `main` already has the new `url`, so the expected result is
-   `rebuild 1`, the release file `marsdawn-<version>.arm64_sequoia.bottle.1.tar.gz`, and a
-   `==> Pouring marsdawn-<version>.arm64_sequoia.bottle.1.tar.gz` line. That is not a reason to
-   stop.
+3. Do items 5 and 6 above. Use the published bottle filename when checking the pouring output.
 
 ## 7. Check the weekly install run
 
@@ -274,11 +290,31 @@ gh workflow enable install-check.yml --repo redtear1115/homebrew-tap  # turns it
 gh workflow run install-check.yml --repo redtear1115/homebrew-tap     # runs it now against main
 ```
 
+The same applies to the daily `bottle-version` run (`bottle-version.yml`, added in
+[homebrew-tap#42](https://github.com/redtear1115/homebrew-tap/pull/42)): if the list shows it as
+disabled, enable it the same way.
+
 ## 8. Afterwards
 
 - Update the website's `/cli/` install section and `llms.txt`, in en and zh-Hant, if anything
   about installing changed.
 - If the release changes what the tool does, update the tap README's description of the commands.
+
+## Release checklist
+
+1. Check the js-yaml advisories, bump the CLI version, run both test suites, and get the owner's
+   authorization to tag. Push the tag and confirm that tagged CI passes.
+2. Checksum the tag archive. Update the formula's `url` and `sha256`, delete the whole bottle
+   block and any `revision` line, and run the local formula and export checks.
+3. Open a draft tap PR. Wait for all six checks to pass and have an independent verifier confirm
+   the head SHA.
+4. Get the owner's authorization to publish. Dispatch `publish.yml` with the PR number and
+   verified head SHA, then check the run, release, closed PR, and formula on `main`.
+5. Run the release pour check and confirm a local reinstall pours. Check the weekly install
+   workflow and make any documentation updates from step 8.
+6. On a Mac, run `brew update && brew info marsdawn` and compare the printed stable version with
+   the released tag. This confirms the version only. Use the pour checks in step 6b to verify the
+   bottle pours.
 
 ## Bumping swift-cmark
 
