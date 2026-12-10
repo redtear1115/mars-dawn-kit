@@ -267,13 +267,9 @@ struct HTMLDocumentEndToEndTests {
 
     // MARK: 3. Remote-allowed state
 
-    /// `TestTLSIdentity` builds its identity in memory, which needs macOS 26. On an older
-    /// system the test is skipped rather than failed: it has nothing to say there, and a
-    /// failure would claim something is broken that nobody broke. See mars-dawn-kit#35.
-    @Test(.enabled(if: TestTLS.isAvailable))
+    /// The TLS server uses an in-memory identity (mars-dawn-kit#35).
+    @Test
     func remoteStateLoadsOnlyImagesStylesFontsAndMedia() async throws {
-        // The trait is checked before this runs, so reaching here means an identity can be made.
-        guard #available(macOS 26, *) else { return }
         let tls = try TestTLSIdentity.make()
         let allowed = try await RecordingServer.start(identity: tls.identity) { request in
             switch request.path {
@@ -343,12 +339,8 @@ struct HTMLDocumentEndToEndTests {
     /// exists to stop, and which no CSP directive can.
     ///
     /// Both halves matter. Without the positive one, this passes when nothing ran at all.
-    /// Needs macOS 26 for `TestTLSIdentity`'s in-memory identity; skipped rather than failed on
-    /// an older system, the same as the other TLS tests since mars-dawn-kit#35.
-    @Test(.enabled(if: TestTLS.isAvailable))
+    @Test
     func aRunningDocumentCanFetchOverHTTPSButNotPreconnect() async throws {
-        // The trait is checked before this runs, so reaching here means an identity can be made.
-        guard #available(macOS 26, *) else { return }
         let tls = try TestTLSIdentity.make()
         let target = try await RecordingServer.start(identity: tls.identity)
         defer { target.stop() }
@@ -372,12 +364,8 @@ struct HTMLDocumentEndToEndTests {
     }
 
     /// And the same page, not running, reaches neither.
-    /// Needs macOS 26 for `TestTLSIdentity`'s in-memory identity; skipped rather than failed on
-    /// an older system, the same as the other TLS tests since mars-dawn-kit#35.
-    @Test(.enabled(if: TestTLS.isAvailable))
+    @Test
     func aStaticDocumentFetchesNothing() async throws {
-        // The trait is checked before this runs, so reaching here means an identity can be made.
-        guard #available(macOS 26, *) else { return }
         let tls = try TestTLSIdentity.make()
         let target = try await RecordingServer.start(identity: tls.identity)
         defer { target.stop() }
@@ -407,9 +395,8 @@ struct HTMLDocumentEndToEndTests {
 
     /// Classic, module and dynamically imported script all load over https and run, and the page's
     /// own inline script still runs beside them. Red control: `script` out of the running lift.
-    @Test(.enabled(if: TestTLS.isAvailable))
+    @Test
     func aRunningDocumentRunsScriptFromHTTPS() async throws {
-        guard #available(macOS 26, *) else { return }
         let tls = try TestTLSIdentity.make()
         let cdn = try await RecordingServer.start(identity: tls.identity) { request in
             switch request.path {
@@ -437,9 +424,8 @@ struct HTMLDocumentEndToEndTests {
     }
 
     /// The same page, not running, loads none of it and runs nothing.
-    @Test(.enabled(if: TestTLS.isAvailable))
+    @Test
     func aStaticDocumentLoadsNoScriptFromHTTPS() async throws {
-        guard #available(macOS 26, *) else { return }
         let tls = try TestTLSIdentity.make()
         let cdn = try await RecordingServer.start(identity: tls.identity) { _ in Self.reporting("report('/ran');") }
         defer { cdn.stop() }
@@ -455,9 +441,8 @@ struct HTMLDocumentEndToEndTests {
     /// Plaintext http script, a redirect from https down to http, and a WebSocket opened by a
     /// remote script all stay refused while running. The https script around them still runs, so
     /// a page that ran nothing can't pass this.
-    @Test(.enabled(if: TestTLS.isAvailable))
+    @Test
     func aRunningDocumentStillRefusesHTTPScriptRedirectsDownAndWebSockets() async throws {
-        guard #available(macOS 26, *) else { return }
         let tls = try TestTLSIdentity.make()
         let plain = try await RecordingServer.start { _ in Self.reporting("report('/ran-plain');") }
         defer { plain.stop() }
@@ -501,9 +486,8 @@ struct HTMLDocumentEndToEndTests {
     /// reports which way it went; the positive control
     /// is the script having run at all. Red controls: `'unsafe-eval'`, `allow-same-origin`, or
     /// `marsdawn-html:` in `script-src` with `.js` served.
-    @Test(.enabled(if: TestTLS.isAvailable))
+    @Test
     func remoteScriptGetsNothingInlineScriptLacks() async throws {
-        guard #available(macOS 26, *) else { return }
         let tls = try TestTLSIdentity.make()
         let cdn = try await RecordingServer.start(identity: tls.identity) { request in
             guard request.path == "/probe.js" else { return .init(contentType: "text/plain", body: Data()) }
