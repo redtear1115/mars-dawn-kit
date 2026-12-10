@@ -69,19 +69,14 @@ jobs:
   debug:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
-    # macOS 15 is the package's floor; macOS 26 is what the app ships on.
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-15, macos-26]
+        runner: [macos-26]
     runs-on: ${{ matrix.runner }}
-    # Timeouts are calibrated (mars-dawn-kit#272): the larger of 1.3 x the longest job measured in
-    # this layout and, divided by 0.8, the longest time the same steps took in the last 30
-    # successful runs before the split plus 0.5 min of job setup; rounded up to a multiple of 5.
-    # Measured on run 47550301511, one attempt with every cache missed (the worst case; a tag
-    # build never has a cache) and one with every cache hit. Queue time doesn't count against a
-    # timeout. debug: longest job 38.7 min (macos-15, cache miss); before the split, 43.3 min.
-    # A nesting or table regression hangs rather than fails, so don't wait the 6-hour default.
+    # The #272 measurements used to set this limit included macos-15 (38.7 min with a
+    # cache miss on run 47550301511). The limit has not been recalibrated since that
+    # runner was removed. A nesting or table regression can hang until the timeout.
     timeout-minutes: 55
     permissions:
       contents: read
@@ -91,7 +86,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # swift-tools 6.2 needs Xcode 26, which isn't the default on the macOS 15 image.
       - name: Use Xcode 26
         run: |
           set -euo pipefail
@@ -114,20 +108,17 @@ jobs:
           key: spm-${{ matrix.runner }}-${{ runner.arch }}-xcode${{ steps.xcode.outputs.version }}-debug-${{ hashFiles('Package.resolved') }}
       - run: swift --version
       - run: swift build
-      # Not in parallel: the hosted runners have 3 CPUs, and with every suite running at once the
+      # Not in parallel: the hosted runner has 3 CPUs, and with every suite running at once the
       # WebKit suites time out waiting for their pages and the timing-budget tests miss their
-      # budgets. Run alone they pass (checked on both runners in #22), and so does the whole
-      # suite run serially.
+      # budgets. Run the suites serially (#22).
       #
       # The PDF corpus runs in a process of its own. Its long and fallback-boundary exports lift
-      # the process's peak memory past 2 GB on the hosted runners, and TableBudgetTests checks
+      # the process's peak memory past 2 GB on the hosted runner, and TableBudgetTests checks
       # that same process-wide peak, so sharing a process failed it without any table regressing.
       - run: swift test --no-parallel --skip 'MarsDawnExportTests\.PDFCorpus'
       - run: swift test --no-parallel --filter 'MarsDawnExportTests\.PDFCorpus'
-      # Two groups of tests don't run here, so the CLI covers their ground on the real system:
-      # the gate's tests, which macOS 15's Concurrency runtime kills (mars-dawn-kit#26), and the
-      # wall-clock budgets, which a shared 3-CPU runner can't measure (mars-dawn-kit#15). These
-      # exports drive the parsing worker, the nesting budget and the math extractor end to end.
+      # The worker-gate tests run in the suite on macOS 26. The CLI exports still check
+      # wall-clock budgets end to end on the shared runner (mars-dawn-kit#15).
       - &export-cli
         name: Export documents through the CLI
         run: |
@@ -156,10 +147,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-15, macos-26]
+        runner: [macos-26]
     runs-on: ${{ matrix.runner }}
-    # Same rule as `debug`. release: longest job 37.9 min (macos-15, cache miss); before the
-    # split, 39.8 min.
+    # The #272 measurements used to set this limit included macos-15 (37.9 min with a
+    # cache miss). The limit has not been recalibrated since that runner was removed.
     timeout-minutes: 55
     permissions:
       contents: read
@@ -221,20 +212,15 @@ jobs:
           path: .build
           key: spm-${{ matrix.runner }}-${{ runner.arch }}-xcode${{ steps.xcode.outputs.version }}-release-${{ hashFiles('Package.resolved') }}
       - run: swift --version
-      # Release builds inline more, so stack use per nesting level differs from debug. On a pull
-      # request into a branch other than main the release pass runs only the suites where the
-      # configuration changes what is measured: the deepest-nesting and stack-margin suites, the
-      # budget and cost suites whose bounds are written for release, and the suites with
-      # `#if DEBUG` branches. The rest repeated the debug pass and took about 25 of macos-15's
-      # 60 minutes. A pull request into main (a release branch going out), a push to main and a
-      # tag still run the whole release pass, so a release is checked in full before it reaches
-      # main, and every tag has had every suite in both configurations.
+      # Pull requests to any base run only the configuration-sensitive suites in release,
+      # including suites whose stack or timing budgets depend on release optimization.
+      # Pushes to main and tag builds run every suite in release.
       #
       # The Unicode scalar sweeps (ScalarEscaperTests, ScalarRendererTests: every scalar, about
       # three minutes) run in the debug pass only. They test grapheme rules, which come from the
-      # OS's Swift runtime rather than the build configuration, so both runners keep them.
+      # OS's Swift runtime rather than the build configuration.
       - name: Check that every release suite exists
-        if: github.event_name == 'pull_request' && github.base_ref != 'main'
+        if: github.event_name == 'pull_request'
         run: |
           set -euo pipefail
           listed=$(swift test -c release --list-tests)
@@ -247,27 +233,25 @@ jobs:
           done
           exit $missing
       - name: Release pass, configuration-sensitive suites
-        if: github.event_name == 'pull_request' && github.base_ref != 'main'
+        if: github.event_name == 'pull_request'
         run: |
           set -euo pipefail
           filter=$(printf '%s/|' $RELEASE_SUITES | sed 's/|$//; s/\./\\./g')
           swift test -c release --no-parallel --filter "^(${filter})"
       - name: Release pass, every suite
-        if: github.event_name != 'pull_request' || github.base_ref == 'main'
+        if: github.event_name != 'pull_request'
         run: swift test -c release --no-parallel --skip 'MarsDawnExportTests\.PDFCorpus|MarsDawnKitTests\.Scalar(Escaper|Renderer)Tests'
       - run: swift test -c release --no-parallel --filter 'MarsDawnExportTests\.PDFCorpus'
       - *export-cli
 
   test:
-    # Debug and release each aggregate both runners. Either OS failing turns both test checks
-    # red; the debug and release checks say which. Requiring this gate keeps the release pass
-    # blocking merges without changing the ruleset.
+    # This gate requires both macOS 26 build configurations to pass.
     needs: [changes, debug, release]
     if: always()
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-15, macos-26]
+        runner: [macos-26]
     runs-on: ubuntu-latest
     # Measured 2 to 4 seconds. Same 5-minute floor as `changes`.
     timeout-minutes: 5
@@ -342,7 +326,7 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     runs-on: macos-26
-    # Same rule as `debug`. The longest job took 6.3 min (cache miss). Before the split, the
+    # In the #272 measurements, the longest job took 6.3 min (cache miss). Before the split, the
     # longest times for the old `ios` and `pdf-goldens` jobs added up to 7.1 min.
     timeout-minutes: 10
     permissions:

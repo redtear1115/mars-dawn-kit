@@ -5,7 +5,7 @@ description: Export Markdown to PDF with the marsdawn command-line tool on macOS
 
 # marsdawn
 
-`marsdawn export` renders a Markdown file to PDF on macOS 15 or later. It needs nothing else
+`marsdawn export` renders a Markdown file to PDF on macOS 26 or later. It needs nothing else
 installed, not even the MarsDawn app.
 
 ## Install and check
