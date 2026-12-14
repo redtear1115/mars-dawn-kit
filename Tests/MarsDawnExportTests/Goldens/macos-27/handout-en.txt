@@ -1,10 +1,10 @@
-OS build: Version 27.2 (Build 26B123) | WebKit: 22625.2.8.11.9 | Paper: a4
+OS build: Version 27.2.1 (Build 26B131) | WebKit: 22625.2.8.11.9 | Paper: a4
 Page count: 4
 Lines: minX minY maxX maxY | text, whole points from the page's bottom left, sorted by text; compared within 1 pt
 
 --- Page 1 ---
-45 745 111 760 | 2026-10-01
-45 675 202 703 | Briefing HOH1
+45 745 111 759 | 2026-10-01
+45 675 202 704 | Briefing HOH1
 45 767 234 789 | Field Notes HONAME
 129 19 298 32 | Field Notes HONAME · 2026-10-01 · 1 / 4
 45 635 378 649 | HOAP01 A reader who skips ahead will find that each section
@@ -13,11 +13,11 @@ Lines: minX minY maxX maxY | text, whole points from the page's bottom left, sor
 45 361 380 375 | HOAP04 A reader who skips ahead will find that each section
 45 270 380 284 | HOAP05 A reader who skips ahead will find that each section
 45 178 380 193 | HOAP06 A reader who skips ahead will find that each section
-45 595 370 609 | Measurements were taken at the start and at the end of the
+45 595 370 610 | Measurements were taken at the start and at the end of the
 45 504 370 518 | Measurements were taken at the start and at the end of the
 45 413 370 427 | Measurements were taken at the start and at the end of the
-45 321 370 335 | Measurements were taken at the start and at the end of the
-45 230 370 244 | Measurements were taken at the start and at the end of the
+45 322 370 336 | Measurements were taken at the start and at the end of the
+45 230 370 245 | Measurements were taken at the start and at the end of the
 45 139 370 153 | Measurements were taken at the start and at the end of the
 45 575 369 590 | period, and the difference between them is reported below.
 45 484 369 498 | period, and the difference between them is reported below.
@@ -26,11 +26,11 @@ Lines: minX minY maxX maxY | text, whole points from the page's bottom left, sor
 45 210 369 225 | period, and the difference between them is reported below.
 45 119 369 133 | period, and the difference between them is reported below.
 45 615 350 629 | repeats the vocabulary of the one before it, on purpose.
-45 524 350 538 | repeats the vocabulary of the one before it, on purpose.
-45 433 350 447 | repeats the vocabulary of the one before it, on purpose.
+45 523 350 538 | repeats the vocabulary of the one before it, on purpose.
+45 432 350 446 | repeats the vocabulary of the one before it, on purpose.
 45 341 350 355 | repeats the vocabulary of the one before it, on purpose.
 45 250 350 264 | repeats the vocabulary of the one before it, on purpose.
-45 159 350 173 | repeats the vocabulary of the one before it, on purpose.
+45 158 350 173 | repeats the vocabulary of the one before it, on purpose.
 
 --- Page 2 ---
 197 628 225 642 | 11-11
@@ -48,8 +48,8 @@ Lines: minX minY maxX maxY | text, whole points from the page's bottom left, sor
 56 658 92 672 | Export
 129 19 298 32 | Field Notes HONAME · 2026-10-01 · 2 / 4
 56 678 108 692 | HOCELL1
-323 320 377 335 | HOCELL2
-56 191 132 205 | HONARROW1
+323 320 377 334 | HOCELL2
+56 190 132 205 | HONARROW1
 253 648 263 662 | In
 69 728 95 742 | Item
 129 628 176 642 | Johnson
@@ -63,45 +63,45 @@ Lines: minX minY maxX maxY | text, whole points from the page's bottom left, sor
 56 499 108 513 | Quarterly
 416 728 475 742 | Reference
 56 370 99 384 | Release
-56 160 80 175 | Rule
-323 400 357 414 | Short,
+56 161 80 175 | Rule
+323 399 357 413 | Short,
 259 728 297 742 | Status
 79 221 109 235 | Term
 45 768 196 789 | Wide table HOTBL
 129 350 147 364 | Wu
-153 160 206 175 | a thin line
-323 469 365 483 | and the
+153 161 206 175 | a thin line
+323 470 365 484 | and the
 323 430 374 444 | appendix
 323 599 372 613 | blank for
 323 450 363 464 | budget
 323 340 364 354 | change
 398 499 488 513 | docs/review/q4-
-323 638 354 652 | every
+323 639 354 653 | every
 56 619 102 633 | handout
 398 658 493 672 | https://example.c
 56 599 89 613 | layout
 323 360 364 374 | line per
 323 579 354 593 | notes
 56 350 87 364 | notes
-398 638 490 652 | om/spec/handou
+398 639 490 653 | om/spec/handou
 323 619 351 633 | page
 323 380 377 394 | plain, one
 253 628 302 642 | progress
 56 479 92 493 | review
 323 678 349 692 | right
-153 191 182 205 | short
+153 190 182 205 | short
 323 489 355 503 | slides
 253 479 293 493 | started
 323 509 374 523 | summary
 398 479 469 493 | summary.md
 398 619 441 633 | t-layout
-56 638 74 652 | the
+56 639 74 653 | the
 323 529 341 543 | the
 323 658 363 672 | third of
 
 --- Page 3 ---
 308 539 329 554 | .md
-308 638 332 652 | /revi
+308 639 332 653 | /revi
 58 464 367 476 | 0123456789012345678901234567890123456789012345678
 157 579 184 593 | 11-11
 234 256 241 273 | 2
@@ -128,38 +128,38 @@ Lines: minX minY maxX maxY | text, whole points from the page's bottom left, sor
 461 718 487 732 | Colu
 511 718 538 732 | Colu
 217 688 226 702 | D
-63 355 103 362 | Draft HOMER
-56 609 80 623 | ENA
-510 609 532 623 | ENJ
+63 355 103 363 | Draft HOMER
+56 608 80 622 | ENA
+510 608 532 622 | ENJ
 129 19 298 32 | Field Notes HONAME · 2026-10-01 · 3 / 4
 369 688 378 702 | G
 419 688 428 702 | H
 58 440 367 452 | HOCODE80 the line above is exactly eighty columns
-45 388 133 402 | HOCODEAFTER
+45 387 133 401 | HOCODEAFTER
 45 502 141 516 | HOCODEBEFORE
-186 311 349 325 | HOMATH and a display block:
+186 310 349 325 | HOMATH and a display block:
 56 628 81 642 | HOT
 510 628 535 642 | HOT
 207 619 217 633 | In
-45 311 105 325 | Inline math
-107 609 134 623 | John
-335 355 353 362 | Notes
-250 355 264 362 | Print
+45 310 105 325 | Inline math
+107 608 134 622 | John
+335 355 353 363 | Notes
+250 355 264 363 | Print
 258 658 285 672 | Quar
-160 355 180 362 | Review
+160 355 180 363 | Review
 45 768 214 789 | Ten columns HOTEN
-108 309 136 327 | a +
-258 559 286 573 | budg
+108 309 136 326 | a +
+258 559 286 574 | budg
 56 569 75 583 | cell
 510 569 529 583 | cell
 308 658 335 672 | docs
 258 539 269 554 | et
 308 619 335 633 | ew/q
 56 589 78 603 | first
-184 266 205 283 | i=
-163 251 180 263 | i=1
+184 267 205 284 | i=
+163 250 180 262 | i=1
 510 589 530 603 | last
-308 559 336 573 | mary
+308 559 336 574 | mary
 62 708 80 722 | mn
 112 708 130 722 | mn
 162 708 181 722 | mn
@@ -176,11 +176,11 @@ Lines: minX minY maxX maxY | text, whole points from the page's bottom left, sor
 258 619 285 633 | revie
 107 589 127 603 | son
 308 579 332 593 | sum
-258 638 282 652 | terly
+258 639 282 653 | terly
 258 579 276 593 | the
 258 599 281 613 | w of
 58 428 272 440 | wide and must wrap inside the body
-161 258 175 296 | ∑n
+161 258 175 295 | ∑n
 
 --- Page 4 ---
 129 19 298 32 | Field Notes HONAME · 2026-10-01 · 4 / 4
@@ -191,18 +191,19 @@ Lines: minX minY maxX maxY | text, whole points from the page's bottom left, sor
 45 467 378 481 | HOAP10 A reader who skips ahead will find that each section
 45 376 376 390 | HOAP11 A reader who skips ahead will find that each section
 45 285 102 299 | HOEND99
-45 701 370 716 | Measurements were taken at the start and at the end of the
-45 610 370 624 | Measurements were taken at the start and at the end of the
-45 519 370 533 | Measurements were taken at the start and at the end of the
+45 253 347 267 | MarsDawn (https://example.com/x), Internal, and Email.
+45 702 370 716 | Measurements were taken at the start and at the end of the
+45 611 370 625 | Measurements were taken at the start and at the end of the
+45 519 370 534 | Measurements were taken at the start and at the end of the
 45 428 370 442 | Measurements were taken at the start and at the end of the
-45 336 370 351 | Measurements were taken at the start and at the end of the
+45 337 370 351 | Measurements were taken at the start and at the end of the
 45 682 369 696 | period, and the difference between them is reported below.
 45 591 369 605 | period, and the difference between them is reported below.
 45 499 369 513 | period, and the difference between them is reported below.
 45 408 369 422 | period, and the difference between them is reported below.
 45 317 369 331 | period, and the difference between them is reported below.
-45 721 350 736 | repeats the vocabulary of the one before it, on purpose.
+45 721 350 735 | repeats the vocabulary of the one before it, on purpose.
 45 630 350 644 | repeats the vocabulary of the one before it, on purpose.
 45 539 350 553 | repeats the vocabulary of the one before it, on purpose.
-45 448 350 462 | repeats the vocabulary of the one before it, on purpose.
-45 356 350 371 | repeats the vocabulary of the one before it, on purpose.
+45 447 350 461 | repeats the vocabulary of the one before it, on purpose.
+45 356 350 370 | repeats the vocabulary of the one before it, on purpose.
