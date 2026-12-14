@@ -1,14 +1,14 @@
-OS build: Version 27.2 (Build 26B123) | WebKit: 22625.2.8.11.9 | Paper: a4
+OS build: Version 27.2.1 (Build 26B131) | WebKit: 22625.2.8.11.9 | Paper: a4
 Page count: 18
 Lines: minX minY maxX maxY | text, whole points from the page's bottom left, sorted by text; compared within 1 pt
 
 --- Page 1 ---
 71 703 539 717 | Chapter 1 ENCH1 2
-71 654 539 669 | Chapter 2 ENCH2 6
-71 606 538 621 | Chapter 3 ENCH3 10
-71 558 538 573 | Chapter 4 ENCH4 13
-71 510 538 525 | Chapter 5 ENCH5 16
-71 485 538 499 | Chapter 6 ENCH6 17
+71 655 539 669 | Chapter 2 ENCH2 6
+71 607 538 621 | Chapter 3 ENCH3 10
+71 559 538 573 | Chapter 4 ENCH4 13
+71 511 538 525 | Chapter 5 ENCH5 16
+71 484 538 499 | Chapter 6 ENCH6 17
 71 761 153 784 | Contents
 71 729 539 743 | Field Manual ENTITLE 1
 89 681 538 695 | Section 1.1 ENS1 3
@@ -22,64 +22,64 @@ Lines: minX minY maxX maxY | text, whole points from the page's bottom left, sor
 71 566 531 580 | ENAP02 Measurements were taken at the start and at the end of the period, and the
 71 455 537 469 | ENAP03 Where the instructions say to wait, wait until the indicator stops flashing and
 71 717 310 745 | Field Manual ENTITLE
-71 506 529 521 | appendix lists every part by number so that an order can be placed without opening
+71 506 529 520 | appendix lists every part by number so that an order can be placed without opening
 71 376 214 390 | delivery of the earlier one.
 71 546 527 560 | difference between them is reported below. Where the instructions say to wait, wait
 71 637 514 651 | end of the period, and the difference between them is reported below. Where the
 71 617 532 631 | instructions say to wait, wait until the indicator stops flashing and only then continue
 71 657 517 671 | of the one before it, on purpose. Measurements were taken at the start and at the
 71 435 516 449 | only then continue with the next step. The appendix lists every part by number so
-71 395 499 409 | reviewed the revised schedule and noted that every milestone depends on the
+71 396 499 410 | reviewed the revised schedule and noted that every milestone depends on the
 71 415 509 429 | that an order can be placed without opening the drawings again. The committee
-71 486 178 501 | the drawings again.
+71 487 178 501 | the drawings again.
 71 526 503 540 | until the indicator stops flashing and only then continue with the next step. The
-71 598 172 612 | with the next step.
+71 597 172 611 | with the next step.
 
 --- Page 3 ---
 293 22 316 34 | 2 / 17
 71 756 260 784 | Chapter 1 ENCH1
 71 715 480 729 | ENC1xP01 A reader who skips ahead will find that each section repeats the
-71 604 522 618 | ENC1xP02 Measurements were taken at the start and at the end of the period, and
+71 604 522 619 | ENC1xP02 Measurements were taken at the start and at the end of the period, and
 71 493 525 507 | ENC1xP03 Where the instructions say to wait, wait until the indicator stops flashing
 71 382 522 396 | ENC1xP04 The appendix lists every part by number so that an order can be placed
 71 271 500 285 | ENC1xP05 The committee reviewed the revised schedule and noted that every
 71 211 482 226 | Measurements were taken at the start and at the end of the period, and the
 71 656 514 670 | Where the instructions say to wait, wait until the indicator stops flashing and only
 71 676 513 690 | and at the end of the period, and the difference between them is reported below.
-71 342 525 356 | and noted that every milestone depends on the delivery of the earlier one. A reader
+71 343 525 357 | and noted that every milestone depends on the delivery of the earlier one. A reader
 71 473 524 487 | and only then continue with the next step. The appendix lists every part by number
-71 545 529 559 | appendix lists every part by number so that an order can be placed without opening
+71 544 529 559 | appendix lists every part by number so that an order can be placed without opening
 71 414 214 428 | delivery of the earlier one.
-71 192 309 206 | difference between them is reported below.
+71 191 309 206 | difference between them is reported below.
 71 231 498 246 | find that each section repeats the vocabulary of the one before it, on purpose.
 71 303 150 317 | it, on purpose.
-71 251 524 265 | milestone depends on the delivery of the earlier one. A reader who skips ahead will
+71 251 524 266 | milestone depends on the delivery of the earlier one. A reader who skips ahead will
 71 434 499 448 | reviewed the revised schedule and noted that every milestone depends on the
-71 454 525 468 | so that an order can be placed without opening the drawings again. The committee
+71 453 525 467 | so that an order can be placed without opening the drawings again. The committee
 71 584 522 599 | the difference between them is reported below. Where the instructions say to wait,
 71 525 178 539 | the drawings again.
 71 636 250 650 | then continue with the next step.
-71 695 521 709 | vocabulary of the one before it, on purpose. Measurements were taken at the start
+71 696 521 710 | vocabulary of the one before it, on purpose. Measurements were taken at the start
 71 564 528 579 | wait until the indicator stops flashing and only then continue with the next step. The
 71 323 531 337 | who skips ahead will find that each section repeats the vocabulary of the one before
 71 362 524 376 | without opening the drawings again. The committee reviewed the revised schedule
 
 --- Page 4 ---
 293 22 316 34 | 3 / 17
-71 728 480 742 | ENC1yP01 A reader who skips ahead will find that each section repeats the
+71 729 480 743 | ENC1yP01 A reader who skips ahead will find that each section repeats the
 71 617 522 631 | ENC1yP02 Measurements were taken at the start and at the end of the period, and
 71 506 526 520 | ENC1yP03 Where the instructions say to wait, wait until the indicator stops flashing
 71 395 523 409 | ENC1yP04 The appendix lists every part by number so that an order can be placed
 71 284 501 298 | ENC1yP05 The committee reviewed the revised schedule and noted that every
 71 173 482 187 | ENC1yP06 A reader who skips ahead will find that each section repeats the
-71 225 482 239 | Measurements were taken at the start and at the end of the period, and the
-71 763 207 784 | Section 1.1 ENS1
+71 224 482 238 | Measurements were taken at the start and at the end of the period, and the
+71 762 207 784 | Section 1.1 ENS1
 71 669 514 683 | Where the instructions say to wait, wait until the indicator stops flashing and only
-71 113 514 128 | Where the instructions say to wait, wait until the indicator stops flashing and only
+71 114 514 128 | Where the instructions say to wait, wait until the indicator stops flashing and only
 71 689 513 703 | and at the end of the period, and the difference between them is reported below.
-71 133 513 148 | and at the end of the period, and the difference between them is reported below.
+71 133 513 147 | and at the end of the period, and the difference between them is reported below.
 71 356 525 370 | and noted that every milestone depends on the delivery of the earlier one. A reader
-71 486 524 501 | and only then continue with the next step. The appendix lists every part by number
+71 486 524 500 | and only then continue with the next step. The appendix lists every part by number
 71 558 529 572 | appendix lists every part by number so that an order can be placed without opening
 71 427 214 441 | delivery of the earlier one.
 71 205 309 219 | difference between them is reported below.
@@ -87,16 +87,16 @@ Lines: minX minY maxX maxY | text, whole points from the page's bottom left, sor
 71 316 150 330 | it, on purpose.
 71 264 524 278 | milestone depends on the delivery of the earlier one. A reader who skips ahead will
 71 447 499 461 | reviewed the revised schedule and noted that every milestone depends on the
-71 466 525 481 | so that an order can be placed without opening the drawings again. The committee
+71 467 525 481 | so that an order can be placed without opening the drawings again. The committee
 71 597 522 611 | the difference between them is reported below. Where the instructions say to wait,
 71 538 178 552 | the drawings again.
 71 649 250 663 | then continue with the next step.
 71 94 250 108 | then continue with the next step.
 71 709 521 723 | vocabulary of the one before it, on purpose. Measurements were taken at the start
 71 153 521 167 | vocabulary of the one before it, on purpose. Measurements were taken at the start
-71 578 528 592 | wait until the indicator stops flashing and only then continue with the next step. The
+71 577 528 591 | wait until the indicator stops flashing and only then continue with the next step. The
 71 336 531 350 | who skips ahead will find that each section repeats the vocabulary of the one before
-71 375 524 389 | without opening the drawings again. The committee reviewed the revised schedule
+71 376 524 390 | without opening the drawings again. The committee reviewed the revised schedule
 
 --- Page 5 ---
 293 22 316 34 | 4 / 17
@@ -105,8 +105,8 @@ Lines: minX minY maxX maxY | text, whole points from the page's bottom left, sor
 82 540 108 554 | Item
 130 540 162 554 | Value
 82 510 135 524 | a 1
-71 637 524 651 | and only then continue with the next step. The appendix lists every part by number
-71 708 529 722 | appendix lists every part by number so that an order can be placed without opening
+71 636 524 651 | and only then continue with the next step. The appendix lists every part by number
+71 709 529 723 | appendix lists every part by number so that an order can be placed without opening
 82 480 137 494 | b 2
 71 577 214 591 | delivery of the earlier one.
 71 597 499 611 | reviewed the revised schedule and noted that every milestone depends on the
@@ -124,47 +124,47 @@ Lines: minX minY maxX maxY | text, whole points from the page's bottom left, sor
 293 22 316 34 | 6 / 17
 71 756 266 784 | Chapter 2 ENCH2
 71 715 481 729 | ENC2xP01 A reader who skips ahead will find that each section repeats the
-71 604 524 618 | ENC2xP02 Measurements were taken at the start and at the end of the period, and
+71 604 524 619 | ENC2xP02 Measurements were taken at the start and at the end of the period, and
 71 493 527 507 | ENC2xP03 Where the instructions say to wait, wait until the indicator stops flashing
 71 382 524 396 | ENC2xP04 The appendix lists every part by number so that an order can be placed
 71 271 502 285 | ENC2xP05 The committee reviewed the revised schedule and noted that every
 71 211 482 226 | Measurements were taken at the start and at the end of the period, and the
 71 656 514 670 | Where the instructions say to wait, wait until the indicator stops flashing and only
 71 676 513 690 | and at the end of the period, and the difference between them is reported below.
-71 342 525 356 | and noted that every milestone depends on the delivery of the earlier one. A reader
+71 343 525 357 | and noted that every milestone depends on the delivery of the earlier one. A reader
 71 473 524 487 | and only then continue with the next step. The appendix lists every part by number
-71 545 529 559 | appendix lists every part by number so that an order can be placed without opening
+71 544 529 559 | appendix lists every part by number so that an order can be placed without opening
 71 414 214 428 | delivery of the earlier one.
-71 192 309 206 | difference between them is reported below.
+71 191 309 206 | difference between them is reported below.
 71 231 498 246 | find that each section repeats the vocabulary of the one before it, on purpose.
 71 303 150 317 | it, on purpose.
-71 251 524 265 | milestone depends on the delivery of the earlier one. A reader who skips ahead will
+71 251 524 266 | milestone depends on the delivery of the earlier one. A reader who skips ahead will
 71 434 499 448 | reviewed the revised schedule and noted that every milestone depends on the
-71 454 525 468 | so that an order can be placed without opening the drawings again. The committee
+71 453 525 467 | so that an order can be placed without opening the drawings again. The committee
 71 584 522 599 | the difference between them is reported below. Where the instructions say to wait,
 71 525 178 539 | the drawings again.
 71 636 250 650 | then continue with the next step.
-71 695 521 709 | vocabulary of the one before it, on purpose. Measurements were taken at the start
+71 696 521 710 | vocabulary of the one before it, on purpose. Measurements were taken at the start
 71 564 528 579 | wait until the indicator stops flashing and only then continue with the next step. The
 71 323 531 337 | who skips ahead will find that each section repeats the vocabulary of the one before
 71 362 524 376 | without opening the drawings again. The committee reviewed the revised schedule
 
 --- Page 8 ---
 293 22 316 34 | 7 / 17
-71 728 481 742 | ENC2yP01 A reader who skips ahead will find that each section repeats the
+71 729 481 743 | ENC2yP01 A reader who skips ahead will find that each section repeats the
 71 617 524 631 | ENC2yP02 Measurements were taken at the start and at the end of the period, and
 71 506 527 520 | ENC2yP03 Where the instructions say to wait, wait until the indicator stops flashing
 71 395 524 409 | ENC2yP04 The appendix lists every part by number so that an order can be placed
 71 284 502 298 | ENC2yP05 The committee reviewed the revised schedule and noted that every
 71 173 483 187 | ENC2yP06 A reader who skips ahead will find that each section repeats the
-71 225 482 239 | Measurements were taken at the start and at the end of the period, and the
-71 763 211 784 | Section 2.1 ENS2
+71 224 482 238 | Measurements were taken at the start and at the end of the period, and the
+71 762 211 784 | Section 2.1 ENS2
 71 669 514 683 | Where the instructions say to wait, wait until the indicator stops flashing and only
-71 113 514 128 | Where the instructions say to wait, wait until the indicator stops flashing and only
+71 114 514 128 | Where the instructions say to wait, wait until the indicator stops flashing and only
 71 689 513 703 | and at the end of the period, and the difference between them is reported below.
-71 133 513 148 | and at the end of the period, and the difference between them is reported below.
+71 133 513 147 | and at the end of the period, and the difference between them is reported below.
 71 356 525 370 | and noted that every milestone depends on the delivery of the earlier one. A reader
-71 486 524 501 | and only then continue with the next step. The appendix lists every part by number
+71 486 524 500 | and only then continue with the next step. The appendix lists every part by number
 71 558 529 572 | appendix lists every part by number so that an order can be placed without opening
 71 427 214 441 | delivery of the earlier one.
 71 205 309 219 | difference between them is reported below.
@@ -172,16 +172,16 @@ Lines: minX minY maxX maxY | text, whole points from the page's bottom left, sor
 71 316 150 330 | it, on purpose.
 71 264 524 278 | milestone depends on the delivery of the earlier one. A reader who skips ahead will
 71 447 499 461 | reviewed the revised schedule and noted that every milestone depends on the
-71 466 525 481 | so that an order can be placed without opening the drawings again. The committee
+71 467 525 481 | so that an order can be placed without opening the drawings again. The committee
 71 597 522 611 | the difference between them is reported below. Where the instructions say to wait,
 71 538 178 552 | the drawings again.
 71 649 250 663 | then continue with the next step.
 71 94 250 108 | then continue with the next step.
 71 709 521 723 | vocabulary of the one before it, on purpose. Measurements were taken at the start
 71 153 521 167 | vocabulary of the one before it, on purpose. Measurements were taken at the start
-71 578 528 592 | wait until the indicator stops flashing and only then continue with the next step. The
+71 577 528 591 | wait until the indicator stops flashing and only then continue with the next step. The
 71 336 531 350 | who skips ahead will find that each section repeats the vocabulary of the one before
-71 375 524 389 | without opening the drawings again. The committee reviewed the revised schedule
+71 376 524 390 | without opening the drawings again. The committee reviewed the revised schedule
 
 --- Page 9 ---
 293 22 316 34 | 8 / 17
@@ -191,15 +191,15 @@ Lines: minX minY maxX maxY | text, whole points from the page's bottom left, sor
 71 656 527 671 | ENC2yP08 Where the instructions say to wait, wait until the indicator stops flashing
 71 424 481 438 | ENC2zP01 A reader who skips ahead will find that each section repeats the
 71 312 524 326 | ENC2zP02 Measurements were taken at the start and at the end of the period, and
-71 201 527 216 | ENC2zP03 Where the instructions say to wait, wait until the indicator stops flashing
+71 201 527 215 | ENC2zP03 Where the instructions say to wait, wait until the indicator stops flashing
 84 515 153 527 | ENCODEAFTER
 84 539 159 551 | ENCODEBEFORE
 71 475 100 489 | Inline
 71 364 514 378 | Where the instructions say to wait, wait until the indicator stops flashing and only
 71 384 513 398 | and at the end of the period, and the difference between them is reported below.
-71 637 524 651 | and only then continue with the next step. The appendix lists every part by number
-71 181 524 196 | and only then continue with the next step. The appendix lists every part by number
-71 708 529 722 | appendix lists every part by number so that an order can be placed without opening
+71 636 524 651 | and only then continue with the next step. The appendix lists every part by number
+71 182 524 196 | and only then continue with the next step. The appendix lists every part by number
+71 709 529 723 | appendix lists every part by number so that an order can be placed without opening
 71 253 529 267 | appendix lists every part by number so that an order can be placed without opening
 193 475 521 489 | code ENINLINE then text. A reader who skips ahead will find
 71 577 214 591 | delivery of the earlier one.
@@ -208,9 +208,9 @@ Lines: minX minY maxX maxY | text, whole points from the page's bottom left, sor
 71 142 499 156 | reviewed the revised schedule and noted that every milestone depends on the
 71 617 525 631 | so that an order can be placed without opening the drawings again. The committee
 71 162 525 176 | so that an order can be placed without opening the drawings again. The committee
-71 455 474 469 | that each section repeats the vocabulary of the one before it, on purpose.
+71 456 474 470 | that each section repeats the vocabulary of the one before it, on purpose.
 71 748 522 762 | the difference between them is reported below. Where the instructions say to wait,
-71 293 522 307 | the difference between them is reported below. Where the instructions say to wait,
+71 292 522 306 | the difference between them is reported below. Where the instructions say to wait,
 71 689 178 703 | the drawings again.
 71 233 178 247 | the drawings again.
 71 344 250 358 | then continue with the next step.
@@ -222,7 +222,7 @@ Lines: minX minY maxX maxY | text, whole points from the page's bottom left, sor
 293 22 316 34 | 9 / 17
 71 768 524 782 | ENC2zP04 The appendix lists every part by number so that an order can be placed
 71 656 502 671 | ENC2zP05 The committee reviewed the revised schedule and noted that every
-71 546 483 560 | ENC2zP06 A reader who skips ahead will find that each section repeats the
+71 545 483 559 | ENC2zP06 A reader who skips ahead will find that each section repeats the
 71 597 482 611 | Measurements were taken at the start and at the end of the period, and the
 71 486 514 500 | Where the instructions say to wait, wait until the indicator stops flashing and only
 71 506 513 520 | and at the end of the period, and the difference between them is reported below.
@@ -230,57 +230,57 @@ Lines: minX minY maxX maxY | text, whole points from the page's bottom left, sor
 71 577 309 591 | difference between them is reported below.
 71 617 498 631 | find that each section repeats the vocabulary of the one before it, on purpose.
 71 689 150 703 | it, on purpose.
-71 637 524 651 | milestone depends on the delivery of the earlier one. A reader who skips ahead will
-71 466 250 481 | then continue with the next step.
+71 636 524 651 | milestone depends on the delivery of the earlier one. A reader who skips ahead will
+71 466 250 480 | then continue with the next step.
 71 526 521 540 | vocabulary of the one before it, on purpose. Measurements were taken at the start
-71 708 531 722 | who skips ahead will find that each section repeats the vocabulary of the one before
+71 709 531 723 | who skips ahead will find that each section repeats the vocabulary of the one before
 71 748 524 762 | without opening the drawings again. The committee reviewed the revised schedule
 
 --- Page 11 ---
 290 22 319 34 | 10 / 17
 71 756 268 784 | Chapter 3 ENCH3
 71 715 481 729 | ENC3xP01 A reader who skips ahead will find that each section repeats the
-71 604 524 618 | ENC3xP02 Measurements were taken at the start and at the end of the period, and
+71 604 524 619 | ENC3xP02 Measurements were taken at the start and at the end of the period, and
 71 493 527 507 | ENC3xP03 Where the instructions say to wait, wait until the indicator stops flashing
 71 382 524 396 | ENC3xP04 The appendix lists every part by number so that an order can be placed
 71 271 502 285 | ENC3xP05 The committee reviewed the revised schedule and noted that every
 71 211 482 226 | Measurements were taken at the start and at the end of the period, and the
 71 656 514 670 | Where the instructions say to wait, wait until the indicator stops flashing and only
 71 676 513 690 | and at the end of the period, and the difference between them is reported below.
-71 342 525 356 | and noted that every milestone depends on the delivery of the earlier one. A reader
+71 343 525 357 | and noted that every milestone depends on the delivery of the earlier one. A reader
 71 473 524 487 | and only then continue with the next step. The appendix lists every part by number
-71 545 529 559 | appendix lists every part by number so that an order can be placed without opening
+71 544 529 559 | appendix lists every part by number so that an order can be placed without opening
 71 414 214 428 | delivery of the earlier one.
-71 192 309 206 | difference between them is reported below.
+71 191 309 206 | difference between them is reported below.
 71 231 498 246 | find that each section repeats the vocabulary of the one before it, on purpose.
 71 303 150 317 | it, on purpose.
-71 251 524 265 | milestone depends on the delivery of the earlier one. A reader who skips ahead will
+71 251 524 266 | milestone depends on the delivery of the earlier one. A reader who skips ahead will
 71 434 499 448 | reviewed the revised schedule and noted that every milestone depends on the
-71 454 525 468 | so that an order can be placed without opening the drawings again. The committee
+71 453 525 467 | so that an order can be placed without opening the drawings again. The committee
 71 584 522 599 | the difference between them is reported below. Where the instructions say to wait,
 71 525 178 539 | the drawings again.
 71 636 250 650 | then continue with the next step.
-71 695 521 709 | vocabulary of the one before it, on purpose. Measurements were taken at the start
+71 696 521 710 | vocabulary of the one before it, on purpose. Measurements were taken at the start
 71 564 528 579 | wait until the indicator stops flashing and only then continue with the next step. The
 71 323 531 337 | who skips ahead will find that each section repeats the vocabulary of the one before
 71 362 524 376 | without opening the drawings again. The committee reviewed the revised schedule
 
 --- Page 12 ---
 290 22 319 34 | 11 / 17
-71 728 482 742 | ENC3yP01 A reader who skips ahead will find that each section repeats the
+71 729 482 743 | ENC3yP01 A reader who skips ahead will find that each section repeats the
 71 617 524 631 | ENC3yP02 Measurements were taken at the start and at the end of the period, and
 71 506 528 520 | ENC3yP03 Where the instructions say to wait, wait until the indicator stops flashing
 71 395 525 409 | ENC3yP04 The appendix lists every part by number so that an order can be placed
 71 284 503 298 | ENC3yP05 The committee reviewed the revised schedule and noted that every
 71 173 484 187 | ENC3yP06 A reader who skips ahead will find that each section repeats the
-71 225 482 239 | Measurements were taken at the start and at the end of the period, and the
-71 763 212 784 | Section 3.1 ENS3
+71 224 482 238 | Measurements were taken at the start and at the end of the period, and the
+71 762 212 784 | Section 3.1 ENS3
 71 669 514 683 | Where the instructions say to wait, wait until the indicator stops flashing and only
-71 113 514 128 | Where the instructions say to wait, wait until the indicator stops flashing and only
+71 114 514 128 | Where the instructions say to wait, wait until the indicator stops flashing and only
 71 689 513 703 | and at the end of the period, and the difference between them is reported below.
-71 133 513 148 | and at the end of the period, and the difference between them is reported below.
+71 133 513 147 | and at the end of the period, and the difference between them is reported below.
 71 356 525 370 | and noted that every milestone depends on the delivery of the earlier one. A reader
-71 486 524 501 | and only then continue with the next step. The appendix lists every part by number
+71 486 524 500 | and only then continue with the next step. The appendix lists every part by number
 71 558 529 572 | appendix lists every part by number so that an order can be placed without opening
 71 427 214 441 | delivery of the earlier one.
 71 205 309 219 | difference between them is reported below.
@@ -288,23 +288,23 @@ Lines: minX minY maxX maxY | text, whole points from the page's bottom left, sor
 71 316 150 330 | it, on purpose.
 71 264 524 278 | milestone depends on the delivery of the earlier one. A reader who skips ahead will
 71 447 499 461 | reviewed the revised schedule and noted that every milestone depends on the
-71 466 525 481 | so that an order can be placed without opening the drawings again. The committee
+71 467 525 481 | so that an order can be placed without opening the drawings again. The committee
 71 597 522 611 | the difference between them is reported below. Where the instructions say to wait,
 71 538 178 552 | the drawings again.
 71 649 250 663 | then continue with the next step.
 71 94 250 108 | then continue with the next step.
 71 709 521 723 | vocabulary of the one before it, on purpose. Measurements were taken at the start
 71 153 521 167 | vocabulary of the one before it, on purpose. Measurements were taken at the start
-71 578 528 592 | wait until the indicator stops flashing and only then continue with the next step. The
+71 577 528 591 | wait until the indicator stops flashing and only then continue with the next step. The
 71 336 531 350 | who skips ahead will find that each section repeats the vocabulary of the one before
-71 375 524 389 | without opening the drawings again. The committee reviewed the revised schedule
+71 376 524 390 | without opening the drawings again. The committee reviewed the revised schedule
 
 --- Page 13 ---
 290 22 319 34 | 12 / 17
 71 768 523 782 | ENC3yP07 Measurements were taken at the start and at the end of the period, and
 71 656 528 671 | ENC3yP08 Where the instructions say to wait, wait until the indicator stops flashing
-71 637 524 651 | and only then continue with the next step. The appendix lists every part by number
-71 708 529 722 | appendix lists every part by number so that an order can be placed without opening
+71 636 524 651 | and only then continue with the next step. The appendix lists every part by number
+71 709 529 723 | appendix lists every part by number so that an order can be placed without opening
 71 577 214 591 | delivery of the earlier one.
 71 597 499 611 | reviewed the revised schedule and noted that every milestone depends on the
 71 617 525 631 | so that an order can be placed without opening the drawings again. The committee
@@ -316,47 +316,47 @@ Lines: minX minY maxX maxY | text, whole points from the page's bottom left, sor
 290 22 319 34 | 13 / 17
 71 756 268 784 | Chapter 4 ENCH4
 71 715 482 729 | ENC4xP01 A reader who skips ahead will find that each section repeats the
-71 604 524 618 | ENC4xP02 Measurements were taken at the start and at the end of the period, and
+71 604 524 619 | ENC4xP02 Measurements were taken at the start and at the end of the period, and
 71 493 527 507 | ENC4xP03 Where the instructions say to wait, wait until the indicator stops flashing
 71 382 525 396 | ENC4xP04 The appendix lists every part by number so that an order can be placed
 71 271 503 285 | ENC4xP05 The committee reviewed the revised schedule and noted that every
 71 211 482 226 | Measurements were taken at the start and at the end of the period, and the
 71 656 514 670 | Where the instructions say to wait, wait until the indicator stops flashing and only
 71 676 513 690 | and at the end of the period, and the difference between them is reported below.
-71 342 525 356 | and noted that every milestone depends on the delivery of the earlier one. A reader
+71 343 525 357 | and noted that every milestone depends on the delivery of the earlier one. A reader
 71 473 524 487 | and only then continue with the next step. The appendix lists every part by number
-71 545 529 559 | appendix lists every part by number so that an order can be placed without opening
+71 544 529 559 | appendix lists every part by number so that an order can be placed without opening
 71 414 214 428 | delivery of the earlier one.
-71 192 309 206 | difference between them is reported below.
+71 191 309 206 | difference between them is reported below.
 71 231 498 246 | find that each section repeats the vocabulary of the one before it, on purpose.
 71 303 150 317 | it, on purpose.
-71 251 524 265 | milestone depends on the delivery of the earlier one. A reader who skips ahead will
+71 251 524 266 | milestone depends on the delivery of the earlier one. A reader who skips ahead will
 71 434 499 448 | reviewed the revised schedule and noted that every milestone depends on the
-71 454 525 468 | so that an order can be placed without opening the drawings again. The committee
+71 453 525 467 | so that an order can be placed without opening the drawings again. The committee
 71 584 522 599 | the difference between them is reported below. Where the instructions say to wait,
 71 525 178 539 | the drawings again.
 71 636 250 650 | then continue with the next step.
-71 695 521 709 | vocabulary of the one before it, on purpose. Measurements were taken at the start
+71 696 521 710 | vocabulary of the one before it, on purpose. Measurements were taken at the start
 71 564 528 579 | wait until the indicator stops flashing and only then continue with the next step. The
 71 323 531 337 | who skips ahead will find that each section repeats the vocabulary of the one before
 71 362 524 376 | without opening the drawings again. The committee reviewed the revised schedule
 
 --- Page 15 ---
 290 22 319 34 | 14 / 17
-71 728 482 742 | ENC4yP01 A reader who skips ahead will find that each section repeats the
+71 729 482 743 | ENC4yP01 A reader who skips ahead will find that each section repeats the
 71 617 524 631 | ENC4yP02 Measurements were taken at the start and at the end of the period, and
 71 506 528 520 | ENC4yP03 Where the instructions say to wait, wait until the indicator stops flashing
 71 395 525 409 | ENC4yP04 The appendix lists every part by number so that an order can be placed
 71 284 503 298 | ENC4yP05 The committee reviewed the revised schedule and noted that every
 71 173 484 187 | ENC4yP06 A reader who skips ahead will find that each section repeats the
-71 225 482 239 | Measurements were taken at the start and at the end of the period, and the
-71 763 213 784 | Section 4.1 ENS4
+71 224 482 238 | Measurements were taken at the start and at the end of the period, and the
+71 762 213 784 | Section 4.1 ENS4
 71 669 514 683 | Where the instructions say to wait, wait until the indicator stops flashing and only
-71 113 514 128 | Where the instructions say to wait, wait until the indicator stops flashing and only
+71 114 514 128 | Where the instructions say to wait, wait until the indicator stops flashing and only
 71 689 513 703 | and at the end of the period, and the difference between them is reported below.
-71 133 513 148 | and at the end of the period, and the difference between them is reported below.
+71 133 513 147 | and at the end of the period, and the difference between them is reported below.
 71 356 525 370 | and noted that every milestone depends on the delivery of the earlier one. A reader
-71 486 524 501 | and only then continue with the next step. The appendix lists every part by number
+71 486 524 500 | and only then continue with the next step. The appendix lists every part by number
 71 558 529 572 | appendix lists every part by number so that an order can be placed without opening
 71 427 214 441 | delivery of the earlier one.
 71 205 309 219 | difference between them is reported below.
@@ -364,23 +364,23 @@ Lines: minX minY maxX maxY | text, whole points from the page's bottom left, sor
 71 316 150 330 | it, on purpose.
 71 264 524 278 | milestone depends on the delivery of the earlier one. A reader who skips ahead will
 71 447 499 461 | reviewed the revised schedule and noted that every milestone depends on the
-71 466 525 481 | so that an order can be placed without opening the drawings again. The committee
+71 467 525 481 | so that an order can be placed without opening the drawings again. The committee
 71 597 522 611 | the difference between them is reported below. Where the instructions say to wait,
 71 538 178 552 | the drawings again.
 71 649 250 663 | then continue with the next step.
 71 94 250 108 | then continue with the next step.
 71 709 521 723 | vocabulary of the one before it, on purpose. Measurements were taken at the start
 71 153 521 167 | vocabulary of the one before it, on purpose. Measurements were taken at the start
-71 578 528 592 | wait until the indicator stops flashing and only then continue with the next step. The
+71 577 528 591 | wait until the indicator stops flashing and only then continue with the next step. The
 71 336 531 350 | who skips ahead will find that each section repeats the vocabulary of the one before
-71 375 524 389 | without opening the drawings again. The committee reviewed the revised schedule
+71 376 524 390 | without opening the drawings again. The committee reviewed the revised schedule
 
 --- Page 16 ---
 290 22 319 34 | 15 / 17
 71 768 523 782 | ENC4yP07 Measurements were taken at the start and at the end of the period, and
 71 656 528 671 | ENC4yP08 Where the instructions say to wait, wait until the indicator stops flashing
-71 637 524 651 | and only then continue with the next step. The appendix lists every part by number
-71 708 529 722 | appendix lists every part by number so that an order can be placed without opening
+71 636 524 651 | and only then continue with the next step. The appendix lists every part by number
+71 709 529 723 | appendix lists every part by number so that an order can be placed without opening
 71 577 214 591 | delivery of the earlier one.
 71 597 499 611 | reviewed the revised schedule and noted that every milestone depends on the
 71 617 525 631 | so that an order can be placed without opening the drawings again. The committee
@@ -448,23 +448,24 @@ Lines: minX minY maxX maxY | text, whole points from the page's bottom left, sor
 290 22 319 34 | 17 / 17
 71 756 269 784 | Chapter 6 ENCH6
 71 715 482 729 | ENC6xP01 A reader who skips ahead will find that each section repeats the
-71 604 524 618 | ENC6xP02 Measurements were taken at the start and at the end of the period, and
+71 604 524 619 | ENC6xP02 Measurements were taken at the start and at the end of the period, and
 71 493 527 507 | ENC6xP03 Where the instructions say to wait, wait until the indicator stops flashing
 71 382 524 396 | ENC6xP04 The appendix lists every part by number so that an order can be placed
 71 271 126 285 | ENEND99
+71 239 372 254 | MarsDawn (https://example.com/x), Internal, and Email.
 71 656 514 670 | Where the instructions say to wait, wait until the indicator stops flashing and only
 71 676 513 690 | and at the end of the period, and the difference between them is reported below.
-71 342 525 356 | and noted that every milestone depends on the delivery of the earlier one. A reader
+71 343 525 357 | and noted that every milestone depends on the delivery of the earlier one. A reader
 71 473 524 487 | and only then continue with the next step. The appendix lists every part by number
-71 545 529 559 | appendix lists every part by number so that an order can be placed without opening
+71 544 529 559 | appendix lists every part by number so that an order can be placed without opening
 71 414 214 428 | delivery of the earlier one.
 71 303 150 317 | it, on purpose.
 71 434 499 448 | reviewed the revised schedule and noted that every milestone depends on the
-71 454 525 468 | so that an order can be placed without opening the drawings again. The committee
+71 453 525 467 | so that an order can be placed without opening the drawings again. The committee
 71 584 522 599 | the difference between them is reported below. Where the instructions say to wait,
 71 525 178 539 | the drawings again.
 71 636 250 650 | then continue with the next step.
-71 695 521 709 | vocabulary of the one before it, on purpose. Measurements were taken at the start
+71 696 521 710 | vocabulary of the one before it, on purpose. Measurements were taken at the start
 71 564 528 579 | wait until the indicator stops flashing and only then continue with the next step. The
 71 323 531 337 | who skips ahead will find that each section repeats the vocabulary of the one before
 71 362 524 376 | without opening the drawings again. The committee reviewed the revised schedule
