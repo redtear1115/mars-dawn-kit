@@ -175,7 +175,9 @@ struct SkillTests {
     static func runSkillCapturingOutput(_ arguments: [String]) throws -> [String] {
         let command = try MarsDawnCommand.Skill.parse(arguments)
         var captured: [String] = []
-        try MarsDawnCommand.Skill.run(install: command.install, dir: command.dir, force: command.force, json: command.output.json) {
+        try MarsDawnCommand.Skill.run(
+            install: command.install, dir: command.dir, force: command.force, json: command.output.json, stub: command.stub
+        ) {
             captured.append($0)
         }
         return captured
@@ -515,6 +517,91 @@ struct SkillTests {
     /// `versionHint` reads a version mentioned near the top of an existing file, for the conflict
     /// message (#120: "the version line if the file has one"), and finds nothing when there isn't
     /// one — today's canonical `SKILL.md` has no such line.
+    // MARK: - --stub
+
+    /// The stub keeps the skill's own name and description, so an agent picks it for the same
+    /// requests, and carries the marker `SkillHint` reads.
+    @Test func theStubKeepsTheSkillsNameAndDescription() throws {
+        let full = MarsDawnSkill.text.components(separatedBy: "\n")
+        let stub = MarsDawnSkill.stubText.components(separatedBy: "\n")
+        #expect(stub.first == "---")
+        let close = try #require(stub.dropFirst().firstIndex(of: "---"), "the stub's frontmatter is closed")
+        let front = Array(stub[1..<close])
+        let fullDescription = try #require(full.first { $0.hasPrefix("description: ") })
+        #expect(front.contains("name: marsdawn"))
+        #expect(front.contains(fullDescription))
+        #expect(front.contains("  \(MarsDawnSkill.stubMarker): \"1\""))
+        #expect(MarsDawnSkill.stubText.count < 1000, "a stub, not a second copy of the skill")
+    }
+
+    @Test func theStubSendsTheAgentToMarsdawnSkill() {
+        #expect(Self.code(in: MarsDawnSkill.stubText).contains("marsdawn skill"), "positive fixture: the stub names the command")
+        #expect(!MarsDawnSkill.stubText.contains("--stub"))
+        #expect(Self.unknownFlags(in: MarsDawnSkill.stubText).isEmpty, "\(Self.unknownFlags(in: MarsDawnSkill.stubText))")
+        #expect(Self.unknownCommands(in: MarsDawnSkill.stubText).isEmpty, "\(Self.unknownCommands(in: MarsDawnSkill.stubText))")
+    }
+
+    @Test func stubParsesWithAndWithoutInstall() throws {
+        #expect(try MarsDawnCommand.Skill.parse(["--stub"]).stub)
+        let command = try MarsDawnCommand.Skill.parse(["--install", "--stub", "--dir", "/tmp/x", "--force", "--json"])
+        #expect(command.install && command.stub && command.force && command.output.json)
+        #expect(!(try MarsDawnCommand.Skill.parse([])).stub)
+    }
+
+    @Test func itPrintsTheStubWithStub() throws {
+        #expect(try Self.runSkillCapturingOutput(["--stub"]) == [MarsDawnSkill.stubText])
+    }
+
+    @Test func runInstallsTheStubWithStub() throws {
+        let root = try Self.tempRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let target = root.appendingPathComponent("SKILL.md")
+
+        let command = try MarsDawnCommand.Skill.parse(["--install", "--stub", "--dir", root.path])
+        try command.run()
+
+        #expect(try Data(contentsOf: target) == Data((MarsDawnSkill.stubText + "\n").utf8))
+    }
+
+    @Test func installStubWritesTheStubAndReportsEachAction() throws {
+        let root = try Self.tempRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let dir = root.appendingPathComponent("skill")
+        let target = dir.appendingPathComponent("SKILL.md")
+
+        let installed = try Self.runSkillCapturingOutput(["--install", "--stub", "--dir", dir.path])
+        #expect(installed.count == 1 && installed[0].contains("skill stub") && installed[0].contains(target.path))
+        #expect(try Data(contentsOf: target) == Data((MarsDawnSkill.stubText + "\n").utf8))
+
+        let unchanged = try Self.runSkillCapturingOutput(["--install", "--stub", "--dir", dir.path, "--json"])
+        let report = try #require(try JSONSerialization.jsonObject(with: Data(unchanged[0].utf8)) as? [String: Any])
+        #expect(report["action"] as? String == "unchanged")
+    }
+
+    /// Switching between the stub and the full skill is a differing file like any other: refused
+    /// without --force, replaced with it.
+    @Test func switchingBetweenStubAndFullSkillNeedsForce() throws {
+        let root = try Self.tempRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let dir = root.appendingPathComponent("skill")
+        let target = dir.appendingPathComponent("SKILL.md")
+        _ = try SkillInstaller.install(dir: dir.path, force: false)
+
+        let failure = #expect(throws: SkillInstallFailure.self) {
+            try SkillInstaller.install(dir: dir.path, force: false, text: MarsDawnSkill.stubText)
+        }
+        #expect(failure?.message.contains("differs from this version's skill stub.") == true)
+        #expect(try Data(contentsOf: target) == Data((MarsDawnSkill.text + "\n").utf8), "left untouched")
+
+        let replaced = try SkillInstaller.install(dir: dir.path, force: true, text: MarsDawnSkill.stubText)
+        #expect(replaced.action == .replaced)
+        #expect(try Data(contentsOf: target) == Data((MarsDawnSkill.stubText + "\n").utf8))
+
+        let back = try SkillInstaller.install(dir: dir.path, force: true)
+        #expect(back.action == .replaced)
+        #expect(try Data(contentsOf: target) == Data((MarsDawnSkill.text + "\n").utf8))
+    }
+
     @Test func versionHintFindsAMentionOrNothing() {
         #expect(SkillInstaller.versionHint(in: "---\nname: marsdawn\n---\ninstalled by marsdawn 0.4.2\n") == "marsdawn 0.4.2")
         #expect(SkillInstaller.versionHint(in: MarsDawnSkill.text) == nil)

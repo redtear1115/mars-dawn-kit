@@ -128,7 +128,7 @@ swift run marsdawn export notes.md -o notes.pdf --theme classic --paper a4
     `output_symlink`, `output_not_a_file` or `output_folder_missing` in `--json`). An existing file
     is only replaced with `--force` (otherwise exit `4`).
   - `--json` prints `ok`, `output`, `id`, `appearance`, `width` and `height`.
-- `skill [--install] [--dir PATH] [--force] [--json]` prints the agent skill (`SKILL.md`) that
+- `skill [--install] [--dir PATH] [--force] [--stub] [--json]` prints the agent skill (`SKILL.md`) that
   matches this version of `marsdawn` — the same text as [skill/SKILL.md](skill/SKILL.md), never one
   describing an option the installed CLI lacks.
   - Plain `marsdawn skill` prints it to stdout, unchanged by any of the flags below.
@@ -145,9 +145,16 @@ swift run marsdawn export notes.md -o notes.pdf --theme classic --paper a4
     another agent's skill folder. Only applies with `--install`.
   - `--json` (only with `--install`) prints `ok`, `path` and `action`
     (`"installed"`, `"unchanged"` or `"replaced"`).
+  - `--stub` prints or installs a short stub instead of the full skill: the same `name` and
+    `description`, a `marsdawn-stub` key in the front matter, and one instruction to run
+    `marsdawn skill`. The agent then reads the skill from whichever `marsdawn` is installed, so a
+    `brew upgrade` never leaves it out of date. `marsdawn skill --install --stub` installs it;
+    switching between the stub and the full skill needs `--force`, like any differing file.
 - After a successful `export` or `open` (not with `--json`), when stderr is a terminal and
   `~/.claude/skills/marsdawn/SKILL.md` is missing or differs from this version's skill, `marsdawn`
-  prints one `Tip:` line on **stderr** pointing at `marsdawn skill --install`. It shows once per
+  prints one `Tip:` line on **stderr** pointing at `marsdawn skill --install`. This version's stub
+  counts as up to date; an older or locally edited stub that differs gets a tip pointing at
+  `marsdawn skill --install --stub --force` and warning that it replaces local edits. It shows once per
   `marsdawn` version and state, remembered in `~/Library/Caches/marsdawn/skill-hint`; stdout and
   `--json` output never change. Set `MARSDAWN_NO_SKILL_HINT=1` to turn it off.
 - `--version` prints the release number and nothing else, so a package manager can compare it against its own. Bumping it is part of cutting a release; see [RELEASING.md](RELEASING.md).

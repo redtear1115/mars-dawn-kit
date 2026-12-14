@@ -199,6 +199,33 @@ before this existed.
 
 Every field, schema and code: https://marsdawn.southern-light.dev/cli/agents/
 """#
+
+    /// The front-matter key that marks `stubText`. `SkillHint` uses it to tell a stub from a
+    /// hand-edited skill.
+    static let stubMarker = "marsdawn-stub"
+
+    /// What `marsdawn skill --stub` prints and `--install --stub` writes: the skill's own `name`
+    /// and `description`, so an agent still picks it for the same requests, and one instruction
+    /// to read the full skill from the installed CLI. Nothing in it describes an option, so a
+    /// `brew upgrade` never leaves it behind the CLI; only a change to the description makes an
+    /// installed stub differ (`SkillHint.State.stubDiffers`).
+    static var stubText: String {
+        let lines = text.components(separatedBy: "\n")
+        let front = lines.dropFirst().prefix { $0 != "---" }
+        let kept = front.filter { $0.hasPrefix("name: ") || $0.hasPrefix("description: ") }
+        return (["---"] + kept + ["metadata:", "  \(stubMarker): \"1\"", "---"]).joined(separator: "\n") + #"""
+
+
+Run `marsdawn skill` and follow the skill it prints. It comes from the installed marsdawn, so it
+always describes the options that version has.
+
+If `marsdawn` isn't found, install it first, then run `marsdawn skill`:
+
+```sh
+command -v marsdawn || brew install redtear1115/tap/marsdawn
+```
+"""#
+    }
 }
 
 extension MarsDawnCommand {
@@ -220,6 +247,11 @@ extension MarsDawnCommand {
             what to do instead. If the folder or file can't be written, it exits 7 \
             (skill_install_failed in --json). --dir <path> installs to <path>/SKILL.md instead, for \
             another agent's skill folder.
+
+            --stub prints or installs a short stub instead of the full skill: the same name and \
+            description, and one instruction to run marsdawn skill. The agent then reads the skill \
+            from whichever marsdawn is installed, so upgrading marsdawn never leaves it out of date:
+              marsdawn skill --install --stub
             """
         )
 
@@ -234,6 +266,9 @@ extension MarsDawnCommand {
 
         @Flag(help: "With --install, replace a SKILL.md that's already there and differs.")
         var force = false
+
+        @Flag(help: "Print or install a stub that tells the agent to run marsdawn skill, instead of the full skill, so it never goes out of date.")
+        var stub = false
 
         @OptionGroup var output: OutputOptions
 
@@ -251,7 +286,7 @@ extension MarsDawnCommand {
         }
 
         func run() throws {
-            try Self.run(install: install, dir: dir, force: force, json: output.json)
+            try Self.run(install: install, dir: dir, force: force, json: output.json, stub: stub)
         }
 
         /// The actual logic, apart from `run()` itself, so it can take a `write` sink as a plain
@@ -263,19 +298,21 @@ extension MarsDawnCommand {
         /// each other's override of one global. A plain parameter has neither problem: nothing
         /// shared, nothing to reassign out from under another test, and it fits Swift Testing's
         /// default parallel execution instead of fighting it.
-        static func run(install: Bool, dir: String?, force: Bool, json: Bool, write: (String) -> Void = { print($0) }) throws {
+        static func run(install: Bool, dir: String?, force: Bool, json: Bool, stub: Bool = false, write: (String) -> Void = { print($0) }) throws {
+            let skill = stub ? MarsDawnSkill.stubText : MarsDawnSkill.text
             guard install else {
                 // `print`'s own "\n" terminator matches the one the old
                 // `FileHandle.standardOutput.write` appended by hand — same bytes, either way.
-                write(MarsDawnSkill.text)
+                write(skill)
                 return
             }
-            let installed = try SkillInstaller.install(dir: dir, force: force)
+            let installed = try SkillInstaller.install(dir: dir, force: force, text: skill)
+            let what = stub ? "skill stub" : "skill"
             let text: String
             switch installed.action {
             case .unchanged: text = "Already installed at \(installed.path)."
-            case .replaced: text = "Replaced \(installed.path) with this version's skill."
-            case .installed: text = "Installed the skill at \(installed.path)."
+            case .replaced: text = "Replaced \(installed.path) with this version's \(what)."
+            case .installed: text = "Installed the \(what) at \(installed.path)."
             }
             if json {
                 write(jsonString(["ok": true, "path": installed.path, "action": installed.action.rawValue]))
@@ -351,7 +388,10 @@ enum SkillInstaller {
     /// and — critically for `--force` — a failed rename never loses what was at `target`: nothing
     /// ever deletes it first, `rename(2)` replaces it atomically or the call fails and it's
     /// untouched.
-    static func install(dir: String?, force: Bool, fileManager: FileManager = .default, rename: (String, String) -> Int32 = systemRename) throws -> Installed {
+    static func install(
+        dir: String?, force: Bool, text: String = MarsDawnSkill.text,
+        fileManager: FileManager = .default, rename: (String, String) -> Int32 = systemRename
+    ) throws -> Installed {
         let directory = dir.map { URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath).standardizedFileURL } ?? defaultDirectory()
         do {
             try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -408,7 +448,7 @@ enum SkillInstaller {
             }
         }
 
-        let newData = Data((MarsDawnSkill.text + "\n").utf8)
+        let newData = Data((text + "\n").utf8)
         if targetIsAFile {
             let existingData = try? Data(contentsOf: target)
             if let existingData, existingData == newData {
@@ -417,9 +457,10 @@ enum SkillInstaller {
             guard force else {
                 if let existingData {
                     let hint = versionHint(in: String(decoding: existingData, as: UTF8.self)).map { " (\($0))" } ?? ""
+                    let what = text == MarsDawnSkill.stubText ? "skill stub" : "skill"
                     throw SkillInstallFailure(
                         kind: .differs,
-                        message: "\(target.path) already exists and differs from this version's skill\(hint). "
+                        message: "\(target.path) already exists and differs from this version's \(what)\(hint). "
                             + "Pass --force to replace it, or --dir to install somewhere else."
                     )
                 }

@@ -122,7 +122,7 @@ enum HintTesting {
 struct SkillHintDecisionTests {
     /// Every cell of states x terminal x json x opt-out x stored, with the exact message or nil.
     @Test func theWholeMatrix() {
-        let states: [SkillHint.State?] = [.missing, .differs, .equal, nil]
+        let states: [SkillHint.State?] = [.missing, .differs, .equal, .stubDiffers, nil]
         let optOuts: [String?] = [nil, "", "1", "yes"]
         for state in states {
             for tty in [true, false] {
@@ -139,6 +139,10 @@ struct SkillHintDecisionTests {
                                 case .missing: expected = "Tip: run \"marsdawn skill --install\" so your agent knows how to use marsdawn."
                                 case .differs:
                                     expected = "Tip: your agent skill differs from this version of marsdawn. Run \"marsdawn skill --install --force\" to update it (this replaces any local edits)."
+                                case .stubDiffers:
+                                    expected = "Tip: your agent skill stub differs from this version of marsdawn "
+                                        + "(an older stub, or one you edited). Run \"marsdawn skill --install --stub --force\" "
+                                        + "to replace it (this replaces any local edits)."
                                 default: expected = nil
                                 }
                             }
@@ -153,6 +157,19 @@ struct SkillHintDecisionTests {
     @Test func theMessagesNeverClaimNotInstalledAsFact() {
         #expect(!SkillHint.missingMessage.lowercased().contains("not installed"))
         #expect(!SkillHint.differsMessage.lowercased().contains("not installed"))
+        #expect(!SkillHint.stubDiffersMessage.lowercased().contains("not installed"))
+    }
+
+    /// The full skill and this version's stub are both up to date; an older stub keeps its own
+    /// tip; a stub-like marker outside the front matter, or anything else, is a plain `differs`.
+    @Test func stubStates() {
+        #expect(SkillHint.state(of: Data((MarsDawnSkill.text + "\n").utf8)) == .equal)
+        #expect(SkillHint.state(of: Data((MarsDawnSkill.stubText + "\n").utf8)) == .equal)
+        let oldStub = "---\nname: marsdawn\ndescription: An older description.\nmetadata:\n  \(MarsDawnSkill.stubMarker): \"1\"\n---\n\nRun `marsdawn skill`.\n"
+        #expect(SkillHint.state(of: Data(oldStub.utf8)) == .stubDiffers)
+        let markerInBody = "---\nname: marsdawn\n---\n\n\(MarsDawnSkill.stubMarker): \"1\"\n"
+        #expect(SkillHint.state(of: Data(markerInBody.utf8)) == .differs)
+        #expect(SkillHint.state(of: Data("my own edits\n".utf8)) == .differs)
     }
 
     @Test func homeFollowsTheInstallersRule() {
@@ -189,6 +206,29 @@ struct SkillHintRunnerTests {
         try sandbox.installEqualSkill()
         sandbox.emit()
         #expect(sandbox.sink.lines.isEmpty)
+    }
+
+    @Test func thisVersionsStubPrintsNothing() throws {
+        let sandbox = try HintSandbox()
+        try sandbox.writeSkill(MarsDawnSkill.stubText + "\n")
+        sandbox.emit()
+        #expect(sandbox.sink.lines.isEmpty)
+    }
+
+    @Test func anOlderStubPrintsTheStubTip() throws {
+        let sandbox = try HintSandbox()
+        try sandbox.writeSkill("---\nname: marsdawn\ndescription: Old.\nmetadata:\n  \(MarsDawnSkill.stubMarker): \"1\"\n---\n")
+        sandbox.emit()
+        #expect(sandbox.sink.lines == [SkillHint.stubDiffersMessage + "\n"])
+    }
+
+    @Test func anEditedStubPrintsTheStubTipWithAnOverwriteWarning() throws {
+        let sandbox = try HintSandbox()
+        try sandbox.writeSkill(MarsDawnSkill.stubText + "\nMy own notes.\n")
+        sandbox.emit()
+        let tip = try #require(sandbox.sink.lines.first)
+        #expect(tip.contains("--install --stub --force"))
+        #expect(tip.contains("this replaces any local edits"))
     }
 
     @Test func jsonNonTerminalAndOptOutPrintNothingAndTouchNothing() throws {

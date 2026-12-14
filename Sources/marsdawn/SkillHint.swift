@@ -9,7 +9,10 @@ import Foundation
 enum SkillHint {
     /// What the default skill folder holds, as far as the hint cares.
     enum State: String, Equatable, Sendable {
-        case missing, differs, equal
+        /// `stubDiffers`: a `skill --install --stub` stub that differs from this version's stub,
+        /// whether older or locally edited. Kept apart from `differs` so the tip keeps the stub
+        /// instead of replacing it with the full skill.
+        case missing, differs, equal, stubDiffers
     }
 
     static let optOutVariable = "MARSDAWN_NO_SKILL_HINT"
@@ -19,6 +22,9 @@ enum SkillHint {
     static let missingMessage = "Tip: run \"marsdawn skill --install\" so your agent knows how to use marsdawn."
     static let differsMessage = "Tip: your agent skill differs from this version of marsdawn. "
         + "Run \"marsdawn skill --install --force\" to update it (this replaces any local edits)."
+    static let stubDiffersMessage = "Tip: your agent skill stub differs from this version of marsdawn "
+        + "(an older stub, or one you edited). Run \"marsdawn skill --install --stub --force\" "
+        + "to replace it (this replaces any local edits)."
 
     /// What is remembered between runs: `<version> <state>`.
     static func record(version: String, state: State) -> String { "\(version) \(state.rawValue)" }
@@ -39,6 +45,7 @@ enum SkillHint {
         switch state {
         case .missing: return missingMessage
         case .differs: return differsMessage
+        case .stubDiffers: return stubDiffersMessage
         case .equal: return nil
         }
     }
@@ -156,7 +163,20 @@ enum SkillHint {
         }
         guard let data = readSmallFile(path, cap: readCap) else { return nil }
         if data.count > readCap { return .differs }
-        return data == Data((MarsDawnSkill.text + "\n").utf8) ? .equal : .differs
+        return state(of: data)
+    }
+
+    /// The full skill or this version's stub is `equal`; an older or edited stub whose front
+    /// matter carries `MarsDawnSkill.stubMarker` is `stubDiffers`; anything else `differs`.
+    static func state(of data: Data) -> State {
+        if data == Data((MarsDawnSkill.text + "\n").utf8) || data == Data((MarsDawnSkill.stubText + "\n").utf8) {
+            return .equal
+        }
+        let lines = String(decoding: data, as: UTF8.self).components(separatedBy: "\n")
+        guard lines.first == "---" else { return .differs }
+        let front = lines.dropFirst().prefix { $0 != "---" }
+        return front.contains { $0.trimmingCharacters(in: .whitespaces).hasPrefix(MarsDawnSkill.stubMarker + ":") }
+            ? .stubDiffers : .differs
     }
 
     /// Up to `cap + 1` bytes of a regular file, or nil. `O_NONBLOCK | O_NOFOLLOW` so a FIFO swapped
