@@ -253,11 +253,10 @@ struct ThemeHostilePaletteImageRequestTests {
         #expect(page.handler.pixelRequests.isEmpty, "image requests: \(page.handler.pixelRequests)")
     }
 
-    /// The same through an https server when this system can make a TLS identity (macOS 26): the
+    /// The same through an https server with an in-memory TLS identity: the
     /// hostile value names a real https image the page's CSP admits with remote images on.
-    @Test(.enabled(if: TestTLS.isAvailable))
+    @Test
     func noHTTPSRequestReachesAServer() async throws {
-        guard #available(macOS 26, *) else { return }
         let tls = try TestTLSIdentity.make()
         let server = try await RecordingServer.start(identity: tls.identity)
         defer { server.stop() }
