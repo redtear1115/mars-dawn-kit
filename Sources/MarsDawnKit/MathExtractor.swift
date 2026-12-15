@@ -1,11 +1,11 @@
 import Foundation
 import Markdown
 
-/// Finds TeX math (`$…$`, `$$…$$`) in raw Markdown before swift-markdown parses it.
+/// Finds inline math (`$…$`, `\(…\)`) and display math (`$$…$$`, `\[…\]`) in raw Markdown.
 ///
 /// CommonMark would otherwise drop TeX backslashes, turn `*` into emphasis and `<…>`
 /// into inline HTML. `extract(from:)` swaps each inline expression for an opaque
-/// placeholder and turns top-level `$$` paragraphs into `math` code fences, keeping the
+/// placeholder and turns top-level display math paragraphs into `math` code fences, keeping the
 /// line count unchanged so `data-line` numbers still match the editor.
 ///
 /// How it works:
@@ -13,12 +13,12 @@ import Markdown
 ///    table cells, and never inside code spans, inline HTML, images, link destinations
 ///    or titles (link text is scanned). Code blocks, HTML blocks and link reference
 ///    definitions are never scanned.
-/// 2. Inside those regions, `$…$` and `$$…$$` must sit on one source line. Scanning runs
-///    left to right: a `$` that opens math before a code span, HTML tag or link starts
-///    wins, and the math may enclose those constructs completely (so `$x<y>z$` is math).
-///    Math that would end inside one of them, or cut a link's text, is not extracted.
-/// 3. A top-level paragraph that starts with `$$`, ends with `$$` and holds exactly one
-///    display expression becomes a `math` fence with the same number of lines.
+/// 2. Inside those regions, expressions must sit on one source line. The first opener
+///    wins and may enclose code spans, HTML tags or links completely. Math that would
+///    end inside one of them, or cut a link's text, is not extracted. Backslash delimiters
+///    do not nest: the first unescaped closer in the opener's zone ends the expression.
+/// 3. A top-level paragraph with exactly one multi-line `$$…$$` or `\[…\]` expression
+///    becomes a `math` fence with the same number of lines. Blank lines split the paragraph.
 /// 4. The rewritten source is parsed again. Each paragraph, heading or cell whose
 ///    placeholders are not all in plain text, whose links, images, code spans, inline
 ///    HTML or emphasis changed (beyond what the math itself enclosed), or whose block
@@ -40,7 +40,7 @@ import Markdown
 ///   returned unchanged after that parse;
 /// - a body the parsing worker refuses outright — `.tooDeep`, `.tooLarge` or
 ///   `.tooComplex` under `ParseLimits` — is returned unchanged with no expressions, the
-///   same answer as a body with no `$` in it. That is what the renderer needs: such a
+///   same answer as a body without math delimiters. That is what the renderer needs: such a
 ///   body is shown as escaped source, where TeX belongs as written anyway. A rewrite
 ///   here could not be checked, because checking it means parsing it.
 /// The same is true of a rewrite that the worker refuses although the body was accepted,
@@ -116,8 +116,8 @@ public enum MathExtractor {
 
         /// The TeX for a code block whose info string passes `isMathFence(language:)`.
         ///
-        /// For a fence this extraction made from a `$$` paragraph, returns the verbatim
-        /// source between the `$$` delimiters (including any TeX on the delimiter lines).
+        /// For a fence this extraction made from a display math paragraph, returns the verbatim
+        /// source between the delimiters (including any TeX on the delimiter lines).
         /// For a `math` fence the author wrote, returns `code` without its final line
         /// ending. Either way the result is raw TeX: escape it before it reaches a page.
         public func tex(forMathFence language: String?, code: String) -> String {
@@ -146,7 +146,7 @@ public enum MathExtractor {
     struct Expression: Equatable, Sendable {
         let tex: String
         let display: Bool
-        /// True for a `$$` paragraph rewritten into a fence; those are never expanded from text.
+        /// True for a display math paragraph rewritten into a fence; those are never expanded from text.
         let isBlock: Bool
     }
 
@@ -168,7 +168,9 @@ public enum MathExtractor {
     static func extractCountingWork(from body: String, using generator: inout some RandomNumberGenerator) -> (extraction: Extraction, work: Int) {
         let hex = String(generator.next() as UInt64, radix: 16)
         let nonce = String(repeating: "0", count: 16 - hex.count) + hex
-        guard body.utf8.count <= maxBodyBytes, body.utf8.contains(Byte.dollar) else {
+        let bytes = body.utf8
+        guard bytes.count <= maxBodyBytes,
+              bytes.contains(Byte.dollar) || (bytes.contains(Byte.backslash) && containsLatexOpener(bytes)) else {
             return (Extraction(markdown: body, nonce: nonce, expressions: []), 0)
         }
         // The whole run happens inside one worker body: the document and every node stay
@@ -177,7 +179,7 @@ public enum MathExtractor {
             guard case .document(let document) = outcome else { return (body, [], 0) }
             var engine = Engine(body: body, nonce: nonce)
             let (markdown, expressions) = engine.run(document)
-            return (markdown, expressions, engine.steps)
+            return (markdown, expressions, engine.steps + engine.lengthCheckSteps)
         }
         return (Extraction(markdown: rewritten.0, nonce: nonce, expressions: rewritten.1), rewritten.2)
     }
@@ -284,6 +286,7 @@ private enum Byte {
     static let tab: UInt8 = 0x09, newline: UInt8 = 0x0A, carriageReturn: UInt8 = 0x0D, space: UInt8 = 0x20
     static let dollar = UInt8(ascii: "$"), backslash = UInt8(ascii: "\\"), backtick = UInt8(ascii: "`")
     static let less = UInt8(ascii: "<"), greater = UInt8(ascii: ">"), bang = UInt8(ascii: "!")
+    static let openParen = UInt8(ascii: "(")
     static let openBracket = UInt8(ascii: "["), closeBracket = UInt8(ascii: "]"), closeParen = UInt8(ascii: ")")
 
     static func isSpaceOrTab(_ b: UInt8) -> Bool { b == space || b == tab }
@@ -297,12 +300,22 @@ private enum Byte {
     static let structural: Set<UInt8> = Set("`<[]!*_".utf8)
 }
 
+private func containsLatexOpener(_ bytes: some Sequence<UInt8>) -> Bool {
+    var afterBackslash = false
+    for byte in bytes {
+        if afterBackslash, byte == Byte.openParen || byte == Byte.openBracket { return true }
+        afterBackslash = byte == Byte.backslash
+    }
+    return false
+}
+
 /// Answers "is s[a..<b] longer than the limit (in Unicode scalars)?" in amortised linear time
 /// when many ranges share the same end.
 private struct LengthChecker {
     private var memoEnd = -1
     private var memoStart = 0
     private var memoCount = 0
+    private(set) var steps = 0
 
     mutating func exceedsLimit(_ s: [UInt8], _ start: Int, _ end: Int) -> Bool {
         let limit = MathExtractor.maxExpressionLength
@@ -311,9 +324,9 @@ private struct LengthChecker {
         if bytes > limit * 4 { return true }
         let count: Int
         if memoEnd == end, memoStart <= start {
-            count = memoCount - Self.scalars(s, memoStart, start)
+            count = memoCount - scalars(s, memoStart, start)
         } else {
-            count = Self.scalars(s, start, end)
+            count = scalars(s, start, end)
         }
         memoEnd = end
         memoStart = start
@@ -321,7 +334,8 @@ private struct LengthChecker {
         return count > limit
     }
 
-    private static func scalars(_ s: [UInt8], _ start: Int, _ end: Int) -> Int {
+    private mutating func scalars(_ s: [UInt8], _ start: Int, _ end: Int) -> Int {
+        steps += end - start
         var count = 0
         for position in start..<end where s[position] & 0xC0 != 0x80 { count += 1 }
         return count
@@ -418,13 +432,13 @@ private struct Engine {
         let kind: ObjectIdentifier
         let firstLine: Int
         let lastLine: Int
-        /// A paragraph whose parent is the document: the only shape a `$$` rewrite turns
+        /// A paragraph whose parent is the document: the only shape a display math rewrite turns
         /// into a fence. Recorded so the original document's entries can be compared
         /// against any round's display lines without keeping the document itself.
         let isTopLevelParagraph: Bool
 
-        /// The same entry as the rewrite would leave it: a top-level paragraph whose first
-        /// line is a rewritten `$$` paragraph reads as a code block.
+        /// The same entry as the rewrite would leave it. A rewritten display math
+        /// paragraph reads as a code block.
         func substituting(displayLines: Set<Int>) -> BlockEntry {
             guard isTopLevelParagraph, displayLines.contains(firstLine) else { return self }
             return BlockEntry(kind: ObjectIdentifier(CodeBlock.self), firstLine: firstLine,
@@ -444,6 +458,7 @@ private struct Engine {
     private var containers: [Container] = []
     private var candidates: [Candidate] = []
     private var lengthChecker = LengthChecker()
+    var lengthCheckSteps: Int { lengthChecker.steps }
     private var nextLinkZone = 0
     /// The extractor's own work so far: one per node visited, line or byte scanned, or entry
     /// searched (`MathExtractor.extractCountingWork`). Every loop in the engine adds to it.
@@ -589,7 +604,7 @@ private struct Engine {
             lastLine = max(firstLine, line(containing: end - 1))
             end = min(end, lineEnds[lastLine - 1])
         }
-        guard contains(Byte.dollar, in: start..<end) else { return }
+        guard containsMathOpener(in: start..<end) else { return }
 
         if node is Paragraph, node.parent is Document, lastLine > firstLine {
             if let display = displayRewrite(start: start, end: end, firstLine: firstLine, lastLine: lastLine) {
@@ -739,24 +754,31 @@ private struct Engine {
                                     isDisplay: false, expectedSignature: expected))
     }
 
-    /// For a multi-line top-level paragraph: nil if it is not a `$$` paragraph, `.some(nil)`
-    /// if it is but cannot be extracted (too long), otherwise the rewrite.
+    /// For a multi-line top-level paragraph: nil if it is not a display math paragraph,
+    /// `.some(nil)` if it is too long to extract, otherwise the rewrite.
     private mutating func displayRewrite(start: Int, end: Int, firstLine: Int, lastLine: Int)
         -> (range: Range<Int>, tex: String, fence: FenceRewrite)?? {
         var e = end
         while e > start, Byte.isWhitespace(s[e - 1]) { steps += 1; e -= 1 }
-        guard e - start >= 4, s[start] == Byte.dollar, s[start + 1] == Byte.dollar,
-              s[e - 1] == Byte.dollar, s[e - 2] == Byte.dollar else { return nil }
+        guard e - start >= 4 else { return nil }
+        let closingStart: UInt8
+        let closingEnd: UInt8
+        switch (s[start], s[start + 1]) {
+        case (Byte.dollar, Byte.dollar): (closingStart, closingEnd) = (Byte.dollar, Byte.dollar)
+        case (Byte.backslash, Byte.openBracket): (closingStart, closingEnd) = (Byte.backslash, Byte.closeBracket)
+        default: return nil
+        }
+        guard s[e - 2] == closingStart, s[e - 1] == closingEnd else { return nil }
         let texRange = (start + 2)..<(e - 2)
-        // Exactly one display expression: no other unescaped `$$` inside, closer unescaped.
+        // The final delimiter must be the first unescaped closer.
         var backslashes = 0
         for position in texRange {
             steps += 1
             let byte = s[position]
-            if byte == Byte.dollar, backslashes % 2 == 0, s[position + 1] == Byte.dollar { return nil }
+            if byte == closingStart, backslashes % 2 == 0, s[position + 1] == closingEnd { return nil }
             backslashes = byte == Byte.backslash ? backslashes + 1 : 0
         }
-        guard backslashes % 2 == 0 else { return nil }  // the closing `$$` is escaped
+        guard backslashes % 2 == 0 else { return nil }
         if lengthChecker.exceedsLimit(s, texRange.lowerBound, texRange.upperBound) { return .some(nil) }
 
         var longestRun = 0, run = 0
@@ -789,13 +811,23 @@ private struct Engine {
         }
     }
 
+    private mutating func containsMathOpener(in range: Range<Int>) -> Bool {
+        if contains(Byte.dollar, in: range) { return true }
+        guard contains(Byte.backslash, in: range) else { return false }
+        steps += range.count
+        return containsLatexOpener(s[range])
+    }
+
     /// Closer candidates of one kind, per zone, with forward-only cursors.
     private struct Closers {
         private var top: [Int] = []  // zone 1, the common case
         private var topCursor = 0
         private var links: [UInt8: [Int]] = [:]
         private var linkCursors: [UInt8: Int] = [:]
-        /// Cursor moves, for the engine's `steps`.
+        // Keep length checks local to the delimiter and zone. Rejected openers often
+        // share a closer, even when openers of other kinds appear between them.
+        private var lengths: [UInt8: LengthChecker] = [:]
+        /// Cursor moves and length checks, for the engine's `steps`.
         private(set) var steps = 0
 
         var isEmpty: Bool { top.isEmpty && links.isEmpty }
@@ -815,34 +847,63 @@ private struct Engine {
             linkCursors[zone] = cursor
             return cursor < list.count ? list[cursor] : nil
         }
+
+        mutating func nextWithinLength(zone: UInt8, from start: Int, in bytes: [UInt8]) -> Int? {
+            guard let end = next(zone: zone, from: start) else { return nil }
+            guard end - start > MathExtractor.maxExpressionLength else { return end }
+            let before = lengths[zone]?.steps ?? 0
+            let exceeds = lengths[zone, default: LengthChecker()].exceedsLimit(bytes, start, end)
+            steps += (lengths[zone]?.steps ?? 0) - before
+            return exceeds ? nil : end
+        }
     }
 
-    /// Finds `$…$` and `$$…$$` within one source line, left to right.
-    private mutating func scanSegment(_ segment: Range<Int>, container: Int) {
-        guard contains(Byte.dollar, in: segment) else { return }
-        // Closer candidates: unescaped, and for `$` not after whitespace nor before a digit.
+    private struct LineClosers {
         var singles = Closers()
         var doubles = Closers()
+        var parens = Closers()
+        var brackets = Closers()
+
+        var isEmpty: Bool { singles.isEmpty && doubles.isEmpty && parens.isEmpty && brackets.isEmpty }
+        var steps: Int { singles.steps + doubles.steps + parens.steps + brackets.steps }
+    }
+
+    private mutating func findClosers(in segment: Range<Int>) -> LineClosers {
+        var closers = LineClosers()
         var backslashes = 0
         for position in segment {
             steps += 1
             let byte = s[position]
-            if byte == Byte.dollar, backslashes % 2 == 0 {
-                let zone = mask[position]
-                if zone == 1 || zone >= 3 {
-                    if position + 1 < segment.upperBound, s[position + 1] == Byte.dollar, mask[position + 1] == zone {
-                        doubles.append(position, zone: zone)
+            let zone = mask[position]
+            if backslashes % 2 == 0, zone == 1 || zone >= 3 {
+                let next = position + 1
+                if byte == Byte.dollar {
+                    if next < segment.upperBound, s[next] == Byte.dollar, mask[next] == zone {
+                        closers.doubles.append(position, zone: zone)
                     }
                     if position > segment.lowerBound, !Byte.isWhitespace(s[position - 1]),
-                       !(position + 1 < segment.upperBound && Byte.isDigit(s[position + 1])) {
-                        singles.append(position, zone: zone)
+                       !(next < segment.upperBound && Byte.isDigit(s[next])) {
+                        closers.singles.append(position, zone: zone)
+                    }
+                } else if byte == Byte.backslash, next < segment.upperBound, mask[next] == zone {
+                    switch s[next] {
+                    case Byte.closeParen: closers.parens.append(position, zone: zone)
+                    case Byte.closeBracket: closers.brackets.append(position, zone: zone)
+                    default: break
                     }
                 }
             }
             backslashes = byte == Byte.backslash ? backslashes + 1 : 0
         }
-        guard !singles.isEmpty || !doubles.isEmpty else { return }
-        defer { steps += singles.steps + doubles.steps }
+        return closers
+    }
+
+    /// Finds math within one source line, left to right.
+    private mutating func scanSegment(_ segment: Range<Int>, container: Int) {
+        guard containsMathOpener(in: segment) else { return }
+        var closers = findClosers(in: segment)
+        guard !closers.isEmpty else { return }
+        defer { steps += closers.steps }
 
         let end = segment.upperBound
         var i = segment.lowerBound
@@ -853,18 +914,22 @@ private struct Engine {
             guard zone == 1 || zone >= 3 else { i += 1; continue }
             switch s[i] {
             case Byte.backslash:
-                i += i + 1 < end && Byte.isASCIIPunctuation(s[i + 1]) && mask[i + 1] == zone ? 2 : 1
+                guard i + 1 < end, Byte.isASCIIPunctuation(s[i + 1]), mask[i + 1] == zone else {
+                    i += 1
+                    continue
+                }
+                i = scanLatex(at: i, zone: zone, container: container, closers: &closers)
             case Byte.dollar:
                 var runEnd = i
                 while runEnd < end, s[runEnd] == Byte.dollar, mask[runEnd] == zone { steps += 1; runEnd += 1 }
                 let run = runEnd - i
-                if run == 2, let close = doubles.next(zone: zone, from: i + 2),
+                if run == 2, let close = closers.doubles.next(zone: zone, from: i + 2),
                    s[(i + 2)..<close].contains(where: { !Byte.isWhitespace($0) }),
                    !lengthChecker.exceedsLimit(s, i + 2, close) {
                     add(i..<(close + 2), tex: (i + 2)..<close, display: true, container: container)
                     i = close + 2
                 } else if run == 1, i + 1 < end, !Byte.isWhitespace(s[i + 1]),
-                          let close = singles.next(zone: zone, from: i + 2),
+                          let close = closers.singles.next(zone: zone, from: i + 2),
                           !lengthChecker.exceedsLimit(s, i + 1, close) {
                     add(i..<(close + 1), tex: (i + 1)..<close, display: false, container: container)
                     i = close + 1
@@ -875,6 +940,29 @@ private struct Engine {
                 i += 1
             }
         }
+    }
+
+    /// Called at an unescaped backslash followed by punctuation in the same zone.
+    private mutating func scanLatex(at start: Int, zone: UInt8, container: Int, closers: inout LineClosers) -> Int {
+        let texStart = start + 2
+        let display = s[start + 1] == Byte.openBracket
+        let close: Int?
+        switch s[start + 1] {
+        case Byte.openParen: close = closers.parens.nextWithinLength(zone: zone, from: texStart, in: s)
+        case Byte.openBracket: close = closers.brackets.nextWithinLength(zone: zone, from: texStart, in: s)
+        default: return texStart
+        }
+        guard let close, hasNonWhitespace(in: texStart..<close) else { return texStart }
+        add(start..<(close + 2), tex: texStart..<close, display: display, container: container)
+        return close + 2
+    }
+
+    private mutating func hasNonWhitespace(in range: Range<Int>) -> Bool {
+        for position in range {
+            steps += 1
+            if !Byte.isWhitespace(s[position]) { return true }
+        }
+        return false
     }
 
     private mutating func add(_ range: Range<Int>, tex: Range<Int>, display: Bool, container: Int) {
@@ -1027,7 +1115,7 @@ private struct Engine {
         for (index, count) in found.enumerated() where count != 1 { reject([index]) }
         scanned += active.count + found.count
 
-        // Block structure must be unchanged, except rewritten `$$` paragraphs. A structural
+        // Block structure must be unchanged, except rewritten display math paragraphs. A structural
         // change also disturbs the containers after it, so only the blamed containers are
         // reverted this round; the next round checks the rest again.
         let displayLines = Set(active.filter { containers[$0].isDisplay }.map { containers[$0].firstLine })
