@@ -73,10 +73,11 @@ public struct TextStatistics: Sendable, Equatable {
     /// The lines of `markdown` where a `:::` marker line holds math. The page leaves such a line
     /// as text (the renderer reads its marker lines with the math already taken out, and a title
     /// with math in it is not one), so the counter must not read it as a marker either. Looked
-    /// for only when a line has both a `:::` and a `$`, as the extraction costs several parses.
+    /// for only when a line has both a `:::` and a math opener (`$`, `\(` or `\[`), as the
+    /// extraction costs several parses.
     private static func mathMarkerLines(in markdown: String) -> Set<Int> {
         let candidates = markdown.split(omittingEmptySubsequences: false, whereSeparator: { $0 == "\n" || $0 == "\r\n" || $0 == "\r" })
-            .enumerated().filter { $0.element.contains(":::") && $0.element.contains("$") }
+            .enumerated().filter { $0.element.contains(":::") && ($0.element.contains("$") || $0.element.contains("\\(") || $0.element.contains("\\[")) }
         guard !candidates.isEmpty else { return [] }
         let lines = MathExtractor.extract(from: markdown).markdown
             .split(omittingEmptySubsequences: false, whereSeparator: { $0 == "\n" || $0 == "\r\n" || $0 == "\r" })

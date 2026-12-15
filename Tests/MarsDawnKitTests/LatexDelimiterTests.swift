@@ -40,6 +40,7 @@ struct LatexDelimiterTests {
         "\\(x\ny\\)", "Text \\[x\ny\\]", "\\[\nx\n\nx\n\\]",
         "> \\[\n> x\n> \\]", "- \\[\n  x\n  \\]",
         "\\[\nx \\] y\n\\]", "\\[\nx\n\\\\]",
+        #"\\(x\)"#, #"\\[x\]"#,
     ])
     func incompleteEscapedOrUnsupportedExpressionsStayLiteral(source: String) {
         let extraction = MathExtractor.extract(from: source)
@@ -58,6 +59,22 @@ struct LatexDelimiterTests {
         #expect(segments(#"\(x\\)y\) \[x\\]y\]"#) == [
             .math(tex: #"x\\)y"#, display: false), .text(" "), .math(tex: #"x\\]y"#, display: true),
         ])
+    }
+
+    @Test func evenBackslashesBeforeAMultiLineCloserKeepItOpen() {
+        var latexGenerator = MathRenderingTests.SplitMix64(state: 309)
+        var dollarGenerator = latexGenerator
+        let extraction = MathExtractor.extract(from: "\\[\nx\\\\]\ny\n\\]", using: &latexGenerator)
+        #expect(extraction.expressionCount == 1)
+        #expect(extraction.markdown == MathExtractor.extract(from: "$$\nx\\\\]\ny\n$$", using: &dollarGenerator).markdown)
+    }
+
+    @Test(arguments: [
+        ("`\\(a\\)` and \\(b\\)", "b"), (#"<a title="\(x\)"> \(y\)"#, "y"),
+        (#"[l](\(x\)) \(y\)"#, "y"), (#"![\(x\)](p) \(y\)"#, "y"),
+    ])
+    func protectedZonesDoNotSwallowLaterMath(source: String, expected: String) {
+        #expect(segments(source).compactMap { if case .math(let tex, _) = $0 { tex } else { nil } } == [expected])
     }
 
     @Test(arguments: [
