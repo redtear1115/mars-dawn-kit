@@ -6,6 +6,6 @@
 /// string `marsdawn --version` prints, and the Homebrew formula compares it against its own
 /// `version`; see RELEASING.md.
 enum MarsDawnCLI {
-    static let version = "0.7.10"
+    static let version = "0.8.0"
 }
 #endif
