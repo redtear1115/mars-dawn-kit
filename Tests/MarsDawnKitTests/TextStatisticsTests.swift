@@ -251,4 +251,11 @@ struct TextStatisticsCalloutEdgeTests {
         #expect(words(":::info $x^2$\nx\n:::\n") == 4)
         #expect(words("> :::info $x^2$\n> x\n> :::\n") == 4)
     }
+
+    /// `\(…\)` and `\[…\]` are math like `$…$` (kit #309), so a title with one is text as well.
+    @Test func aTitleWithLatexDelimitersIsNotAMarker() {
+        #expect(words(":::info \\(x^2\\)\nx\n:::\n") == 4)
+        #expect(words(":::info \\[x^2\\]\nx\n:::\n") == 4)
+        #expect(words("> :::info \\(x^2\\)\n> x\n> :::\n") == 4)
+    }
 }
