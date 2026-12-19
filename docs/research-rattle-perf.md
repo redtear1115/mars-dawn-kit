@@ -62,7 +62,7 @@ python3 -I bench/tools/prof.py tp.xml
 
 | 名稱 | 大小 | 版面 | 為何選它 |
 |---|---|---|---|
-| mixed-real | 655 B | document | 最小的真實文件（含 2 張 Mermaid、CJK、缺圖）：量固定成本 |
+| mixed-real | 655 B | document | 最小的真實文件（含 2 張 Mermaid、CJK、表格、程式碼）：量固定成本 |
 | blocks | 9 KB | document | 程式碼、表格、數學、各種區塊 |
 | handout-en | 4 KB | handout | 1 張 Mermaid + 數學，handout 版面 |
 | manual-en | 24 KB | handbook | 18 頁，封面、目錄、頁碼 |
