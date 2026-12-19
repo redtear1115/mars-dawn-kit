@@ -1,0 +1,51 @@
+# kit #321 raw results, 2026-12-19, Mac mini (Apple M4 Pro, 12 cores, 48 GiB), macOS 27.2.1 (26B131)
+# swift-driver 1.168.6, Apple Swift 6.4.4, release config, base = origin/main dc9eb23
+# uptime at start: load averages 2.41 2.52 2.28
+
+## A. CLI end-to-end:  python3 bench/cli_bench.py --runs 7   (1 discarded warm-up run per workload)
+mixed-real (655 B, 2 mermaid)              pages=  2 wall median 0.641s (min 0.633 max 0.647 sd 0.005) cliCPU 0.11s rss 102MB
+blocks (9 KB, mermaid+math+code)           pages=  5 wall median 0.399s (min 0.394 max 0.402 sd 0.002) cliCPU 0.13s rss 94MB
+handout-en (4 KB, mermaid+math)            pages=  4 wall median 0.668s (min 0.659 max 0.678 sd 0.006) cliCPU 0.13s rss 102MB
+manual-en (24 KB, handbook)                pages= 18 wall median 0.401s (min 0.399 max 0.404 sd 0.002) cliCPU 0.18s rss 100MB
+manual-long-en (79 KB, 30+ pages)          pages= 45 wall median 0.616s (min 0.602 max 0.625 sd 0.007) cliCPU 0.32s rss 112MB
+
+## B. In-process stages:  .build/release/marsdawn-bench <doc.md> <layout> 30 8
+mixed-real (document)
+render_swift_ms median=0.16 min=0.14 max=1.20 n=30 md_bytes=655 html_bytes=1529
+export_total_ms cold=664.3 warm_median=433.8 warm_min=431.8 warm_max=437.6 runs=8 pages=2
+blocks (document)
+render_swift_ms median=3.38 min=3.28 max=4.03 n=30 md_bytes=8966 html_bytes=12962
+export_total_ms cold=354.7 warm_median=204.1 warm_min=198.5 warm_max=208.3 runs=8 pages=5
+handout-en (handout)
+render_swift_ms median=1.45 min=1.38 max=2.80 n=30 md_bytes=4169 html_bytes=5756
+export_total_ms cold=621.7 warm_median=465.5 warm_min=459.0 warm_max=474.7 runs=8 pages=4
+manual-en (manual)
+render_swift_ms median=1.08 min=1.02 max=2.19 n=30 md_bytes=24409 html_bytes=26756
+export_total_ms cold=341.0 warm_median=195.7 warm_min=192.9 warm_max=204.5 runs=8 pages=18
+manual-long-en (manual)
+render_swift_ms median=2.78 min=2.72 max=3.35 n=30 md_bytes=79014 html_bytes=87601
+export_total_ms cold=540.2 warm_median=398.3 warm_min=397.3 warm_max=404.1 runs=8 pages=45
+
+## B2. Scaling (manual-long-en body repeated; layout document; 10 render iters, 5 export runs)
+doc3  236716 B: render 8.49 ms; export cold 579.2 warm_median 347.7 (346.9-350.7) pages=99
+doc10 788673 B: render 26.46 ms; export cold 1238.6 warm_median 970.0 (963.0-1081.1) pages=330
+
+## C. Signposts (xctrace os_signpost; ms; warm median of 5 after the first)
+manual-long-en (manual, 6 exports): template 54.1 | render 3.1 | push 2.6 | waitForContent 1.9 (2 per export) | paginate 93.5 (2 per export, handbook = 2 passes)
+mixed-real (document):   template 57.0 | render 0.3 | push 6.0 | waitForContent 347.4 | paginate 21.5
+handout-en (handout):    template 55.8 | render 1.7 | push 4.0 | waitForContent 351.5 | paginate 22.3
+blocks (document):       template 54.3 | render 3.6 | push 15.4 | waitForContent 66.4 | paginate 44.9
+manual-en (manual):      NOISY run (paginate 166-974 ms, other load on the Mini); not used.
+
+## D. swift test -c release --no-parallel (build + test, one run): 8:59 wall; 4 runs, 1581 tests, 0 failures
+Test run with 46 tests in 14 suites passed after 0.076 s
+Test run with 1117 tests in 135 suites passed after 270.657 s
+Test run with 178 tests in 39 suites passed after 131.951 s
+Test run with 240 tests in 32 suites passed after 23.910 s
+(uptime load average was 10.4 when this started, so these are not a perf baseline.)
+
+## E. Time Profiler, all processes (bench/tools/run_alltraces.py + prof.py), manual-long-en, 5 renders + 20 exports, window 11.31 s
+CPU per process: marsdawn-bench 5027 ms; WebContent (20 procs, unsymbolicated) 4236 ms; WebKit GPU 106 ms
+marsdawn-bench inclusive: exportPDF 54.2% | runManual 47.1% | CGPDFScannerScan 43.1% | PDFPage drawWithBox:toContext: 38.2% | NSConcretePrintOperation _renderView 34.0% | _renderCurrentPageForPrintOperation 31.8%
+  (from earlier prof.py output: ManualLayout.place 21.9% incl. FooterPage.draw 12.5%, ToUnicodeRepair.repairFile 4.5%, PreviewWKWebView.load 5.2%, MarkdownRenderer ~1.5%, libz ~10%)
+## F. Swift render profile (789 KB doc, 150 iterations; approximate, partial stacks): HTMLVisitor ~66%, SplitSource.init ~16% (FootnoteExtractor.extract ~16%), ContentLanguage.detect ~3%, cmark a few %

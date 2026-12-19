@@ -63,6 +63,8 @@ let package = Package(
             // under 27. Kept out of MarsDawnKitTests, whose tests reach the kit's own `Bundle.module`.
             resources: [.copy("MermaidCorpus"), .copy("Corpus"), .copy("CalloutLproj"), .copy("Fixtures")]
         ),
+        // Experiment harness for kit #321 (not a product): stage timings of the export pipeline.
+        .executableTarget(name: "marsdawn-bench", dependencies: ["MarsDawnKit", "MarsDawnExport"]),
         .testTarget(name: "MarsDawnCLITests", dependencies: ["marsdawn"]),
         // The validator's own tests (kit #125): Foundation only, like MarsDawnThemes itself, so a
         // runner without WebKit could run them. The fixtures are one valid theme per case and one
