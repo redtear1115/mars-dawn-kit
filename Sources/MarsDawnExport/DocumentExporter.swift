@@ -77,6 +77,9 @@ public final class DocumentExporter: NSObject, WKNavigationDelegate {
     /// What `prepare` does with the page's `<details>` (mars-dawn#300).
     let details: DetailsMode
     private var templateSignpost: OSSignpostIntervalState?
+    /// The document's rendering, once it is done. `prepare` starts it before the page loads and only
+    /// peeks here when the page is ready, to see whether a diagram is coming (see `prepare`).
+    private var earlyRender: MarkdownRenderer.RenderResult?
 
     /// - Parameters:
     ///   - baseDirectory: Folder that relative image paths resolve against (the document's folder).
@@ -169,6 +172,17 @@ public final class DocumentExporter: NSObject, WKNavigationDelegate {
             throw ExportError.pageLoadFailed(error)
         }
         webView.applyContentRuleList(rules)
+        // Rendering needs nothing from the page, so it runs while the page loads. Its result is still
+        // awaited under the deadline below, so a render that never ends times out as before.
+        earlyRender = nil
+        let renderTask = Task { @MainActor [weak self] () -> MarkdownRenderer.RenderResult? in
+            let renderSignpost = Self.signposter.beginInterval("render", id: Self.signposter.makeSignpostID())
+            defer { Self.signposter.endInterval("render", renderSignpost) }
+            let result = await MarkdownRenderer.renderResult(markdown, options: options)
+            self?.earlyRender = result
+            return result
+        }
+        defer { renderTask.cancel() }
         // Its own id, not the exclusive one: two exports, or an export during a preview load,
         // would otherwise report one tangled "template" interval instead of two.
         templateSignpost = Self.signposter.beginInterval("template", id: Self.signposter.makeSignpostID())
@@ -178,6 +192,13 @@ public final class DocumentExporter: NSObject, WKNavigationDelegate {
             if webView.load(URLRequest(url: url)) == nil {
                 failPageLoad(URLError(.cancelled))
             }
+        }
+        // A document with a diagram needs the Mermaid bundle (about 70 ms to load and compile), and
+        // the page won't ask for it until the HTML is pushed. Start it now, beside the scripts below.
+        // The same test the renderer uses for a diagram fence; a document without one never loads it.
+        // The render may not be done yet; then nothing is lost, the bundle loads when the diagram asks.
+        if earlyRender?.html.contains("mermaid-block") == true {
+            _ = try? await webView.evaluateJavaScript("window.MarsDawn && MarsDawn.preloadMermaid();")
         }
         _ = try? await webView.evaluateJavaScript(PreviewWebView.themeScript(theme))
         // The export page has no window to offer a "Load Images" or "Grant Access" button (both
@@ -204,9 +225,7 @@ public final class DocumentExporter: NSObject, WKNavigationDelegate {
         // One deadline covers rendering, updating the page and waiting for its content.
         let deadline = ContinuousClock.now + Self.contentTimeout
         let rendered = try await withExportDeadline(deadline, timeoutError: ExportError.contentTimedOut) {
-            let renderSignpost = Self.signposter.beginInterval("render", id: Self.signposter.makeSignpostID())
-            defer { Self.signposter.endInterval("render", renderSignpost) }
-            return await MarkdownRenderer.renderResult(markdown, options: options)
+            await renderTask.value
         }
         guard let html = rendered?.html else { throw CancellationError() }
         renderedHTML = html

@@ -300,6 +300,9 @@
   // Set once by the offscreen export page (DocumentExporter) and never by the app's preview.
   let exportMode = false;
   function setExportMode() { exportMode = true; }
+  // Export only: the exporter knows from the rendered HTML that a diagram is coming, so it can start
+  // the bundle before the document is pushed. Returns nothing, so evaluateJavaScript has no promise to await.
+  function preloadMermaid() { loadMermaid(); }
 
   // Parsing the bundle can get in ahead of the first frame, so a new window would stay empty that
   // much longer (mars-dawn#570). It starts after two frames. A hidden page has no frames, so it
@@ -1573,5 +1576,5 @@
     }
   }
 
-  window.MarsDawn = { update, setChangeMarks, setLabels, setTheme, setThemes, scrollToLine, setTextScale, setAssetState, setRemoteImageState, restoreScroll, idle, whenIdle, setExportMode, collapseAll, expandAll };
+  window.MarsDawn = { update, setChangeMarks, setLabels, setTheme, setThemes, scrollToLine, setTextScale, setAssetState, setRemoteImageState, restoreScroll, idle, whenIdle, setExportMode, preloadMermaid, collapseAll, expandAll };
 })();

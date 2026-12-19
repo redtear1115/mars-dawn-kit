@@ -87,6 +87,26 @@ struct MermaidExportWaitTests {
         try await expectIdleTimeout(in: exporter)
     }
 
+    @Test func aDocumentWithADiagramLoadsTheBundleBeforeItsContent() async throws {
+        let exporter = DocumentExporter(baseDirectory: nil, allowRemoteImages: false)
+        addLoadOrderLog(to: exporter.webView)
+
+        try await exporter.prepare(markdown: markdown, theme: .dawn)
+
+        #expect(try await loadOrder(in: exporter.webView) == ["bundle", "content"])
+        #expect(exporter.diagramErrors.isEmpty)
+        #expect(try await renderedDiagramCount(in: exporter.webView) == 1)
+    }
+
+    @Test func aDocumentWithoutADiagramNeverLoadsTheBundle() async throws {
+        let exporter = DocumentExporter(baseDirectory: nil, allowRemoteImages: false)
+        addLoadOrderLog(to: exporter.webView)
+
+        try await exporter.prepare(markdown: "# Title\n\nText, and a `mermaid` mention.\n", theme: .dawn)
+
+        #expect(try await loadOrder(in: exporter.webView) == ["content"])
+    }
+
     private func expectIdleTimeout(in exporter: DocumentExporter) async throws {
         _ = try await exporter.webView.evaluateJavaScript("window.__never = new Promise(() => {}); window.MarsDawn.whenIdle = () => window.__never; void 0;")
         struct Hung: Error {}
@@ -119,6 +139,33 @@ struct MermaidExportWaitTests {
         })();
         """, injectionTime: .atDocumentStart, forMainFrameOnly: true)
         webView.configuration.userContentController.addUserScript(script)
+    }
+
+    /// Logs, in order, when the Mermaid bundle's script is added to the page and when the first
+    /// diagram block (or any text, for a page without one) reaches `#content`.
+    private func addLoadOrderLog(to webView: WKWebView) {
+        let script = WKUserScript(source: """
+        (() => {
+          window.__loadOrder = [];
+          const appendChild = Node.prototype.appendChild;
+          Node.prototype.appendChild = function (node) {
+            if (node.tagName === "SCRIPT" && String(node.src).includes("mermaid")) window.__loadOrder.push("bundle");
+            return appendChild.call(this, node);
+          };
+          new MutationObserver((records, observer) => {
+            const content = document.querySelector("#content");
+            if (content && content.childElementCount > 0) {
+              window.__loadOrder.push("content");
+              observer.disconnect();
+            }
+          }).observe(document, { childList: true, subtree: true });
+        })();
+        """, injectionTime: .atDocumentStart, forMainFrameOnly: true)
+        webView.configuration.userContentController.addUserScript(script)
+    }
+
+    private func loadOrder(in webView: WKWebView) async throws -> [String]? {
+        try await webView.callAsyncJavaScript("return window.__loadOrder;", contentWorld: .page) as? [String]
     }
 
     private func paintTimerCount(in webView: WKWebView) async throws -> Int? {
