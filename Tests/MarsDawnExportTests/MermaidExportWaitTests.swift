@@ -48,6 +48,65 @@ struct MermaidExportWaitTests {
         #expect(try await renderedDiagramCount(in: webView) == 1)
     }
 
+    @Test func whenIdleReturnsWithoutTouchingThePage() async throws {
+        let exporter = DocumentExporter(baseDirectory: nil, allowRemoteImages: false)
+        try await exporter.prepare(markdown: markdown, theme: .dawn)
+        let webView = exporter.webView
+
+        // Make the rendered diagram tall enough that refreshing fold controls would add a button.
+        _ = try await webView.evaluateJavaScript(#"document.querySelector(".mermaid-block.rendered").style.minHeight = "200vh";"#)
+        let foldCount = #"document.querySelectorAll(".md-fold-block").length"#
+        let before = try await webView.evaluateJavaScript(foldCount) as? Int
+        let result = try await webView.callAsyncJavaScript("return await MarsDawn.whenIdle();", contentWorld: .page) as? Int
+        let after = try await webView.evaluateJavaScript(foldCount) as? Int
+
+        #expect(result == 1)
+        #expect(before == 0)
+        #expect(after == before)
+
+        // Positive control: this page is one where the old `idle()` does change the DOM, so the
+        // check above can fail.
+        _ = try await webView.callAsyncJavaScript("return await MarsDawn.idle();", contentWorld: .page)
+        let afterIdle = try await webView.evaluateJavaScript(foldCount) as? Int
+        #expect((afterIdle ?? 0) > 0)
+    }
+
+    @Test func aPageThatNeverGoesIdleFailsAtTheDeadline() async throws {
+        let exporter = DocumentExporter(baseDirectory: nil, allowRemoteImages: false)
+        try await exporter.prepare(markdown: "Text.", theme: .dawn)
+        try await expectIdleTimeout(in: exporter)
+    }
+
+    @Test func aPageWithStuckDiagramsStillFailsAtTheDeadline() async throws {
+        let exporter = DocumentExporter(baseDirectory: nil, allowRemoteImages: false)
+        try await exporter.prepare(markdown: "Text.", theme: .dawn)
+        _ = try await exporter.webView.evaluateJavaScript(#"""
+        document.querySelector("#content").insertAdjacentHTML("beforeend",
+          '<div class="mermaid-block" data-line="1"><pre class="mermaid-source">x</pre></div>');
+        """#)
+        try await expectIdleTimeout(in: exporter)
+    }
+
+    private func expectIdleTimeout(in exporter: DocumentExporter) async throws {
+        _ = try await exporter.webView.evaluateJavaScript("window.__never = new Promise(() => {}); window.MarsDawn.whenIdle = () => window.__never; void 0;")
+        struct Hung: Error {}
+        let start = ContinuousClock.now
+        do {
+            // The outer bound is the test's own: without the race inside `waitForContent` the
+            // awaited promise never returns, and this reports the hang after 5 s, not at the limit.
+            try await withExportDeadline(start + .seconds(5), timeoutError: Hung()) { @MainActor in
+                try await exporter.waitForContent(until: start + .milliseconds(600))
+            }
+            Issue.record("Expected contentTimedOut, but the page was ready")
+        } catch DocumentExporter.ExportError.contentTimedOut {
+        } catch is Hung {
+            Issue.record("waitForContent hung past its deadline")
+        } catch {
+            Issue.record("Expected contentTimedOut, got \(error)")
+        }
+        #expect(start.duration(to: .now) < .seconds(3))
+    }
+
     private func addPaintCounters(to webView: WKWebView) {
         let script = WKUserScript(source: """
         (() => {

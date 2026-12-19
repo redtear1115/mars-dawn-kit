@@ -1529,6 +1529,9 @@
     return content().children.length;
   }
 
+  // Waits for pending diagram work without changing the page.
+  function whenIdle() { return pendingWork.then(() => 1); }
+
   function restoreScroll(y) {
     suppressScrollUntil = performance.now() + 120;
     window.scrollTo(0, y);
@@ -1570,5 +1573,5 @@
     }
   }
 
-  window.MarsDawn = { update, setChangeMarks, setLabels, setTheme, setThemes, scrollToLine, setTextScale, setAssetState, setRemoteImageState, restoreScroll, idle, setExportMode, collapseAll, expandAll };
+  window.MarsDawn = { update, setChangeMarks, setLabels, setTheme, setThemes, scrollToLine, setTextScale, setAssetState, setRemoteImageState, restoreScroll, idle, whenIdle, setExportMode, collapseAll, expandAll };
 })();

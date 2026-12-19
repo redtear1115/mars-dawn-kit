@@ -455,6 +455,10 @@ public final class DocumentExporter: NSObject, WKNavigationDelegate {
         """
     }
 
+    /// Waits for the page's diagrams to settle by awaiting a page promise (`awaitDiagramsIdle`),
+    /// not by polling for them; the readiness poll that follows is the final gate for diagrams,
+    /// math, images and fonts, and normally answers at the first poll (mars-dawn-kit#325).
+    ///
     /// Internal, not private, so `MathExportTests` can watch it return on a page whose math was
     /// skipped rather than rendered.
     func waitForContent(until deadline: ContinuousClock.Instant) async throws {
@@ -476,6 +480,7 @@ public final class DocumentExporter: NSObject, WKNavigationDelegate {
         let signpost = Self.signposter.beginInterval("waitForContent", id: Self.signposter.makeSignpostID())
         var polls = 0
         do {
+            try await awaitDiagramsIdle(until: deadline)
             while ContinuousClock.now < deadline {
                 polls += 1
                 let ready = try await webView.callAsyncJavaScript(script, contentWorld: .page) as? Bool ?? false
@@ -491,6 +496,27 @@ public final class DocumentExporter: NSObject, WKNavigationDelegate {
         }
         Self.signposter.endInterval("waitForContent", signpost, "polls=\(polls) outcome=timeout")
         throw ExportError.contentTimedOut
+    }
+
+    /// Returns once the page says every diagram of every update so far has rendered or failed
+    /// (`MarsDawn.whenIdle`, which unlike `idle` changes nothing in the page), or at the deadline.
+    ///
+    /// An awaited page promise rather than a `WKScriptMessageHandler`: no new bridge in the
+    /// configuration the app's preview shares, and the readiness poll stays the one final gate.
+    /// The race with the deadline is needed because nothing else bounds the await: a page whose
+    /// diagrams never settle would otherwise outlive the deadline the poll loop checks. A timeout
+    /// or a page error is not thrown from here (only cancellation is): the poll loop reports both,
+    /// exactly as it did before there was an await.
+    func awaitDiagramsIdle(until deadline: ContinuousClock.Instant) async throws {
+        do {
+            try await withExportDeadline(deadline, timeoutError: ExportError.contentTimedOut) { @MainActor [webView] in
+                _ = try await webView.callAsyncJavaScript("await MarsDawn.whenIdle(); return 1", contentWorld: .page)
+            }
+        } catch let error as CancellationError {
+            throw error
+        } catch {
+            // The readiness poll reports timeouts and page errors.
+        }
     }
 
     /// A print operation for the prepared page. Keep the exporter alive until it has run.
