@@ -10,7 +10,7 @@ import WebKit
 /// The PDF export golden corpus (redtear1115/mars-dawn#2): PDF export must not silently lose
 /// content, the page count must be stable, and export must not diverge silently from the
 /// preview. See `Tests/MarsDawnExportTests/Corpus/` for the fixtures and their `expect.json`
-/// schema, and the README's "Build and test" section for the golden drift policy.
+/// schema, and CONTRIBUTING.md's "The PDF export golden corpus" section for the golden drift policy.
 ///
 /// Every fixture becomes its own parameterised test case, so a failure names the fixture.
 @MainActor

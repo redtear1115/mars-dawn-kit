@@ -5,3 +5,7 @@ DerivedData/
 
 # Agent worktrees and session scratch
 .claude/
+
+# Output of the README export example (marsdawn export examples/sample.md)
+examples/*.pdf
+examples/*.png
