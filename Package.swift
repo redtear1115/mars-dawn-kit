@@ -53,7 +53,9 @@ let package = Package(
                 "MarsDawnThemes",
                 .product(name: "cmark-gfm", package: "swift-cmark"),
                 .product(name: "cmark-gfm-extensions", package: "swift-cmark"),
-            ]
+            ],
+            // Read through `#filePath`, never `Bundle`; excluded so SwiftPM stops warning about them.
+            exclude: ["ThemeGolden"]
         ),
         .testTarget(
             name: "MarsDawnExportTests",
@@ -61,6 +63,8 @@ let package = Package(
             // CalloutLproj: two bundles whose Traditional Chinese folder is spelled `zh-hant` and
             // `zh-Hant` (CalloutFolderCaseTests): SwiftPM writes the one under Xcode 26, the other
             // under 27. Kept out of MarsDawnKitTests, whose tests reach the kit's own `Bundle.module`.
+            // Goldens and PNGGoldens are read through `#filePath`, not `Bundle`.
+            exclude: ["Goldens", "PNGGoldens"],
             resources: [.copy("MermaidCorpus"), .copy("Corpus"), .copy("CalloutLproj"), .copy("Fixtures")]
         ),
         .testTarget(name: "MarsDawnCLITests", dependencies: ["marsdawn"]),
