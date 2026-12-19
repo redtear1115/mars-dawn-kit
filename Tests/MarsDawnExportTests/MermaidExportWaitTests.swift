@@ -87,6 +87,23 @@ struct MermaidExportWaitTests {
         try await expectIdleTimeout(in: exporter)
     }
 
+    @Test func aTimedOutWaitReleasesTheWebView() async throws {
+        final class WebBox { weak var webView: WKWebView? }
+        let box = WebBox()
+        do {
+            let exporter = DocumentExporter(baseDirectory: nil, allowRemoteImages: false)
+            box.webView = exporter.webView
+            try await exporter.prepare(markdown: "Text.", theme: .dawn)
+            try await expectIdleTimeout(in: exporter)
+        }
+        // A page call that never returns must not keep the dropped exporter's WebView alive.
+        let giveUp = ContinuousClock.now + .seconds(5)
+        while box.webView != nil, ContinuousClock.now < giveUp {
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        #expect(box.webView == nil, "the WebView outlived its exporter after the wait timed out")
+    }
+
     @Test func aDocumentWithADiagramLoadsTheBundleBeforeItsContent() async throws {
         let exporter = DocumentExporter(baseDirectory: nil, allowRemoteImages: false)
         addLoadOrderLog(to: exporter.webView)

@@ -527,9 +527,21 @@ public final class DocumentExporter: NSObject, WKNavigationDelegate {
     /// or a page error is not thrown from here (only cancellation is): the poll loop reports both,
     /// exactly as it did before there was an await.
     func awaitDiagramsIdle(until deadline: ContinuousClock.Instant) async throws {
+        // The page races its own timer, so an abandoned `callAsyncJavaScript` that never returns
+        // can't keep the WKWebView alive. The timer runs a grace period past the deadline so the
+        // outer race below always wins and reports the timeout at the deadline itself; a page
+        // timer that fired first would return normally and let the readiness poll see a page
+        // that is ready apart from `whenIdle`. The outer race also stays as the backstop for a
+        // page whose JavaScript is stuck altogether.
+        let remaining = ContinuousClock.now.duration(to: deadline)
+        let milliseconds = max(0, Int(remaining / .milliseconds(1))) + 250
         do {
             try await withExportDeadline(deadline, timeoutError: ExportError.contentTimedOut) { @MainActor [webView] in
-                _ = try await webView.callAsyncJavaScript("await MarsDawn.whenIdle(); return 1", contentWorld: .page)
+                _ = try await webView.callAsyncJavaScript(
+                    "await Promise.race([MarsDawn.whenIdle(), new Promise((resolve) => setTimeout(resolve, ms))]); return 1",
+                    arguments: ["ms": milliseconds],
+                    contentWorld: .page
+                )
             }
         } catch let error as CancellationError {
             throw error
