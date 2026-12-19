@@ -198,6 +198,8 @@ public final class DocumentExporter: NSObject, WKNavigationDelegate {
             missingLabel: PreviewWebView.unloadableImagePlaceholderLabel,
             blockedLabel: PreviewWebView.unloadableImagePlaceholderLabel
         ))
+        // Only export enables this mode. The export page has no window, so requestAnimationFrame never fires.
+        _ = try? await webView.evaluateJavaScript("window.MarsDawn && MarsDawn.setExportMode();")
 
         // One deadline covers rendering, updating the page and waiting for its content.
         let deadline = ContinuousClock.now + Self.contentTimeout
