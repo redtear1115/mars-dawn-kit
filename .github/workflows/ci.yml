@@ -364,7 +364,7 @@ jobs:
       # and the mismatch names both builds. The debug and release corpus runs skip these
       # goldens because they need MARSDAWN_PDF_GOLDENS.
       # This runner compares Goldens/macos-26/ only. See the "Record PDF goldens" workflow
-      # and the README's "The PDF export golden corpus" for the drift policy.
+      # and CONTRIBUTING.md's "The PDF export golden corpus" for the drift policy.
       # GitHub has no macos-27 runner. On a Mac running 27, record with
       # MARSDAWN_PDF_GOLDENS=1 MARSDAWN_UPDATE_GOLDENS=1 swift test --no-parallel --filter PDFCorpus/golden
       # and compare with the same command without MARSDAWN_UPDATE_GOLDENS.

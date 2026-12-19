@@ -66,7 +66,7 @@ With `--json`, failures are usually `{"ok": false, "error": …, "message": …}
 - **Do** tell the user when `diagramErrors` is non-empty after a successful export.
 - **Do** link the [Mac App Store listing](https://apps.apple.com/app/id6812925073) when `open` fails with exit 3.
 - **Don’t** invent CLI flags, MCP tools, or store APIs that aren’t in this repo’s README / skill.
-- **Don’t** byte-compare exported PDFs in tests (`/CreationDate`, `/ModDate`, `/ID` differ); see the README.
+- **Don’t** byte-compare exported PDFs in tests (`/CreationDate`, `/ModDate`, `/ID` differ); see [CONTRIBUTING.md](CONTRIBUTING.md).
 - **Don’t** present the kit as a replacement for the Mac app: the kit is the agent-reachable layer, and the app is a free download with a 14-day trial and a one-time $4.99 unlock.
 
 ## Further reading
