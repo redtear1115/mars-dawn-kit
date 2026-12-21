@@ -77,6 +77,9 @@ public final class DocumentExporter: NSObject, WKNavigationDelegate {
     /// What `prepare` does with the page's `<details>` (mars-dawn#300).
     let details: DetailsMode
     private var templateSignpost: OSSignpostIntervalState?
+    /// The document's rendering, once it is done. `prepare` starts it before the page loads and only
+    /// peeks here when the page is ready, to see whether a diagram is coming (see `prepare`).
+    private var earlyRender: MarkdownRenderer.RenderResult?
 
     /// - Parameters:
     ///   - baseDirectory: Folder that relative image paths resolve against (the document's folder).
@@ -169,6 +172,17 @@ public final class DocumentExporter: NSObject, WKNavigationDelegate {
             throw ExportError.pageLoadFailed(error)
         }
         webView.applyContentRuleList(rules)
+        // Rendering needs nothing from the page, so it runs while the page loads. Its result is still
+        // awaited under the deadline below, so a render that never ends times out as before.
+        earlyRender = nil
+        let renderTask = Task { @MainActor [weak self] () -> MarkdownRenderer.RenderResult? in
+            let renderSignpost = Self.signposter.beginInterval("render", id: Self.signposter.makeSignpostID())
+            defer { Self.signposter.endInterval("render", renderSignpost) }
+            let result = await MarkdownRenderer.renderResult(markdown, options: options)
+            self?.earlyRender = result
+            return result
+        }
+        defer { renderTask.cancel() }
         // Its own id, not the exclusive one: two exports, or an export during a preview load,
         // would otherwise report one tangled "template" interval instead of two.
         templateSignpost = Self.signposter.beginInterval("template", id: Self.signposter.makeSignpostID())
@@ -178,6 +192,13 @@ public final class DocumentExporter: NSObject, WKNavigationDelegate {
             if webView.load(URLRequest(url: url)) == nil {
                 failPageLoad(URLError(.cancelled))
             }
+        }
+        // A document with a diagram needs the Mermaid bundle (about 70 ms to load and compile), and
+        // the page won't ask for it until the HTML is pushed. Start it now, beside the scripts below.
+        // The same test the renderer uses for a diagram fence; a document without one never loads it.
+        // The render may not be done yet; then nothing is lost, the bundle loads when the diagram asks.
+        if earlyRender?.html.contains("mermaid-block") == true {
+            _ = try? await webView.evaluateJavaScript("window.MarsDawn && MarsDawn.preloadMermaid();")
         }
         _ = try? await webView.evaluateJavaScript(PreviewWebView.themeScript(theme))
         // The export page has no window to offer a "Load Images" or "Grant Access" button (both
@@ -198,13 +219,13 @@ public final class DocumentExporter: NSObject, WKNavigationDelegate {
             missingLabel: PreviewWebView.unloadableImagePlaceholderLabel,
             blockedLabel: PreviewWebView.unloadableImagePlaceholderLabel
         ))
+        // Only export enables this mode. The export page has no window, so requestAnimationFrame never fires.
+        _ = try? await webView.evaluateJavaScript("window.MarsDawn && MarsDawn.setExportMode();")
 
         // One deadline covers rendering, updating the page and waiting for its content.
         let deadline = ContinuousClock.now + Self.contentTimeout
         let rendered = try await withExportDeadline(deadline, timeoutError: ExportError.contentTimedOut) {
-            let renderSignpost = Self.signposter.beginInterval("render", id: Self.signposter.makeSignpostID())
-            defer { Self.signposter.endInterval("render", renderSignpost) }
-            return await MarkdownRenderer.renderResult(markdown, options: options)
+            await renderTask.value
         }
         guard let html = rendered?.html else { throw CancellationError() }
         renderedHTML = html
@@ -453,6 +474,10 @@ public final class DocumentExporter: NSObject, WKNavigationDelegate {
         """
     }
 
+    /// Waits for the page's diagrams to settle by awaiting a page promise (`awaitDiagramsIdle`),
+    /// not by polling for them; the readiness poll that follows is the final gate for diagrams,
+    /// math, images and fonts, and normally answers at the first poll (mars-dawn-kit#325).
+    ///
     /// Internal, not private, so `MathExportTests` can watch it return on a page whose math was
     /// skipped rather than rendered.
     func waitForContent(until deadline: ContinuousClock.Instant) async throws {
@@ -474,6 +499,7 @@ public final class DocumentExporter: NSObject, WKNavigationDelegate {
         let signpost = Self.signposter.beginInterval("waitForContent", id: Self.signposter.makeSignpostID())
         var polls = 0
         do {
+            try await awaitDiagramsIdle(until: deadline)
             while ContinuousClock.now < deadline {
                 polls += 1
                 let ready = try await webView.callAsyncJavaScript(script, contentWorld: .page) as? Bool ?? false
@@ -489,6 +515,39 @@ public final class DocumentExporter: NSObject, WKNavigationDelegate {
         }
         Self.signposter.endInterval("waitForContent", signpost, "polls=\(polls) outcome=timeout")
         throw ExportError.contentTimedOut
+    }
+
+    /// Returns once the page says every diagram of every update so far has rendered or failed
+    /// (`MarsDawn.whenIdle`, which unlike `idle` changes nothing in the page), or at the deadline.
+    ///
+    /// An awaited page promise rather than a `WKScriptMessageHandler`: no new bridge in the
+    /// configuration the app's preview shares, and the readiness poll stays the one final gate.
+    /// The race with the deadline is needed because nothing else bounds the await: a page whose
+    /// diagrams never settle would otherwise outlive the deadline the poll loop checks. A timeout
+    /// or a page error is not thrown from here (only cancellation is): the poll loop reports both,
+    /// exactly as it did before there was an await.
+    func awaitDiagramsIdle(until deadline: ContinuousClock.Instant) async throws {
+        // The page races its own timer, so an abandoned `callAsyncJavaScript` that never returns
+        // can't keep the WKWebView alive. The timer runs a grace period past the deadline so the
+        // outer race below always wins and reports the timeout at the deadline itself; a page
+        // timer that fired first would return normally and let the readiness poll see a page
+        // that is ready apart from `whenIdle`. The outer race also stays as the backstop for a
+        // page whose JavaScript is stuck altogether.
+        let remaining = ContinuousClock.now.duration(to: deadline)
+        let milliseconds = max(0, Int(remaining / .milliseconds(1))) + 250
+        do {
+            try await withExportDeadline(deadline, timeoutError: ExportError.contentTimedOut) { @MainActor [webView] in
+                _ = try await webView.callAsyncJavaScript(
+                    "await Promise.race([MarsDawn.whenIdle(), new Promise((resolve) => setTimeout(resolve, ms))]); return 1",
+                    arguments: ["ms": milliseconds],
+                    contentWorld: .page
+                )
+            }
+        } catch let error as CancellationError {
+            throw error
+        } catch {
+            // The readiness poll reports timeouts and page errors.
+        }
     }
 
     /// A print operation for the prepared page. Keep the exporter alive until it has run.
