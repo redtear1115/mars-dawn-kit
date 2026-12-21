@@ -1,58 +1,42 @@
 # MarsDawnKit
 
-The rendering core of [MarsDawn](https://marsdawn.southern-light.dev), a Markdown editor for the Mac, plus the free `marsdawn` command-line tool.
+A command-line tool for macOS that turns Markdown into PDF or PNG, for people and for coding agents.
+
+![Markdown source on the left and the same sample exported with marsdawn on the right, showing a table, flowchart, equation, and callout.](docs/images/readme-comparison.png)
+
+[Markdown source](examples/sample.md?plain=1) | [Full-size output](docs/images/sample-rendered.png)
+
+```sh
+brew install redtear1115/tap/marsdawn
+marsdawn export examples/sample.md   # from a clone of this repo; any .md file of yours works too
+```
+
+The PDF is written next to the input. An existing file is only replaced with `--force`. It needs macOS 26 or later, and the MarsDawn app is not required. Add `--format png` for an image, or `--json` for a result a script or an agent can read.
+
+On Apple silicon Homebrew installs a prebuilt bottle. On Intel it builds from source and needs Xcode 26 or later.
+
+Using a coding agent? `marsdawn skill --install` adds a skill for Claude Code, matched to the version you have installed. Agents working in this repo: see [AGENTS.md](AGENTS.md).
+
+MarsDawnKit is also the rendering core of [MarsDawn](https://marsdawn.southern-light.dev), a Markdown editor for the Mac, and a Swift package. See [Packages](#packages).
+
+## Packages
 
 | Product | Platforms | What it does |
 |---|---|---|
 | `MarsDawnKit` | macOS 26, iOS 17 | Markdown → HTML renderer, preview page (Mermaid diagrams, code highlighting, KaTeX math, GitHub alerts, Obsidian foldable `[!note]-` callouts, HackMD `:::` callouts and spoilers), preview themes |
 | `MarsDawnExport` | macOS 26 | Paginated PDF export of the preview, the same exporter the app uses |
-| `marsdawn` | macOS 26 | Command-line tool: open documents in MarsDawn, export them to PDF |
-
-## Build and test
-
-Requires Xcode 26 or later (the package uses swift-tools 6.2).
-
-```sh
-swift build
-swift test
-```
-
-On a machine with only a few cores, add `--no-parallel`. CI runs `swift test --no-parallel` and
-`swift test -c release --no-parallel` (`.github/workflows/ci.yml`), because on its 3-CPU runners the
-WebKit suites time out waiting for their pages when every suite runs at once, and the timing-budget
-tests miss their budgets.
-
-Two things that have caught people out when writing tests here:
-
-- **Don't compare exported PDFs byte for byte.** Two exports of the same document differ only in `/CreationDate`, `/ModDate` and the `/ID` derived from them, which have one-second resolution. Exports within the same second are byte-identical and exports a second apart are not, so a byte comparison passes or fails depending on timing. Compare the page count, the extracted text and the rendered pages instead.
-- **Resolve symlinks on both sides when comparing file URLs.** `FileManager.temporaryDirectory` hands back `/var/folders/…` while enumeration reports `/private/var/folders/…`, so a test that compares a hand-built URL against one the file system produced passes under the signed, sandboxed test host (whose temporary directory is inside the app container) and fails with `CODE_SIGNING_ALLOWED=NO`. `resolvingSymlinksInPath()` maps both back to `/var/…`, so it has to be applied to both sides; resolving only one still fails.
-
-### The PDF export golden corpus
-
-`swift test --filter PDFCorpus` runs the PDF export golden corpus (redtear1115/mars-dawn#2), which exists so export can't silently lose content, its page count can't silently become unstable, and it can't silently diverge from the preview. Each fixture in `Tests/MarsDawnExportTests/Corpus/<name>/` (`document.md` + `expect.json`, plus `long` and `boundary-under`/`boundary-over`, which are generated in code) is exported through the same `DocumentExporter` the app and `marsdawn export` use, then checked in five tiers:
-
-1. Every expected marker, placeholder and diagram/image count is present, so nothing disappears silently. The printed page is also laid out for print, and any word of three or more letters or digits it shows that is missing from the PDF's text fails.
-2. Every page has ink: no blank page, trailing or otherwise.
-3. A second export in the same run gives the same page count and text.
-4. Each page's text lines and their boxes match a committed golden recorded on a specific macOS build (below).
-5. The HTML the exporter pushed matches what `MarkdownRenderer` gives the preview for the same document (`MarkdownRenderer.Options.preview(baseDirectory:)`), so the two can't quietly drift apart.
-
-A marker matches when it's a substring of the page text after both sides are NFKC-normalised and have all Unicode whitespace removed, so line wraps and compatibility ideographs can't hide a missing marker. `boundary-under` and `boundary-over` sit either side of the renderer's node budget; a binary search finds the boundary at test time, so they follow `ParseLimits.defaultMaxNodes`. The Mermaid diagram types have their own corpus (`MermaidCorpusTests`); the PDF corpus has one mixed document with a diagram.
-
-The golden files (tier 4, `Tests/MarsDawnExportTests/Goldens/macos-<major>/<name>.txt`) are per macOS major version: macOS 26 and 27 each compare with their own folder, with no fallback. Each file's first line names the OS build and WebKit version it was recorded on. A golden is each page's text lines with their boxes (`minX minY maxX maxY | text`, whole points from the page's bottom left), written sorted by text: a page is a multiset of lines, so the order PDFKit extracts them in doesn't matter, but a line that moves, or text that appears, disappears or repeats, does. Text and how often each text occurs must match exactly; each coordinate may differ by 1 pt. That tier only runs with `MARSDAWN_PDF_GOLDENS=1` (the `pdf-goldens` CI job); without it `golden` shows as skipped. A missing golden for the current major fails with its path and recording command. Minor OS updates compare for real: matching lines pass even when the builds differ, and mismatches show the changed lines plus both the recorded and current OS builds. An unreadable header still fails. To re-record macOS 26, run the "Record PDF goldens" GitHub Actions workflow (`workflow_dispatch`, `macos-26`) and unpack its `pdf-goldens` artifact into `Goldens/`: the artifact holds the `macos-26/` folder itself. CI only compares macOS 26. GitHub has no `macos-27` runner, so macOS 27's goldens are recorded and compared by hand on a Mac running it, and a change that breaks them doesn't turn CI red. If a change alters PDF output, update both golden sets (`macos-26` and `macos-27`). Re-record and then compare `macos-27` on a Mac running macOS 27. Record with `MARSDAWN_PDF_GOLDENS=1 MARSDAWN_UPDATE_GOLDENS=1 swift test --no-parallel --filter PDFCorpus/golden`, and compare with the same command without `MARSDAWN_UPDATE_GOLDENS=1`. Recording creates the current major's folder.
+| `marsdawn` | macOS 26 | Command-line tool: export Markdown to PDF or PNG, open documents in the MarsDawn app |
 
 ## Command line
 
-Install it with Homebrew: `brew tap redtear1115/tap && brew install marsdawn`.
-Using a coding agent? `marsdawn skill --install` adds it for Claude Code, matched to the version
-you have installed.
+This section assumes marsdawn is installed; see the top of this page.
 
 ```sh
-swift run marsdawn open notes.md
-swift run marsdawn open notes.md:120
-swift run marsdawn open .
-swift run marsdawn open notes.md --folder .
-swift run marsdawn export notes.md -o notes.pdf --theme classic --paper a4
+marsdawn open examples/sample.md
+marsdawn open examples/sample.md:3
+marsdawn open .
+marsdawn open examples/sample.md --folder .
+marsdawn export examples/sample.md -o sample.pdf --theme classic --paper a4
 ```
 
 - `open <paths…> [--line N] [--folder DIR] [--background] [--wait N] [--json]` opens files in the MarsDawn app, and folders in its sidebar.
@@ -192,8 +176,10 @@ Rules that depend on the rest of the themes folder or on the host's lists aren't
 file and aren't checked here. These are the folder name, two folders claiming one id, revoked ids
 and authors, and the install limit. `loadInstalled` still applies them.
 
+## Contributing
+
+To build from source, run the tests or work on the PDF golden corpus, see [CONTRIBUTING.md](CONTRIBUTING.md). Security issues: see [SECURITY.md](SECURITY.md).
+
 ## License
 
-Apache-2.0; see [LICENSE](LICENSE). Bundled Mermaid (MIT), highlight.js (BSD-3-Clause) and KaTeX (MIT) keep their own licenses; see [NOTICE](NOTICE).
-
-Security issues: see [SECURITY.md](SECURITY.md).
+Apache-2.0; see [LICENSE](LICENSE). Bundled Mermaid (MIT), highlight.js (BSD-3-Clause), KaTeX (MIT) and js-yaml (MIT) keep their own licenses; see [NOTICE](NOTICE).
