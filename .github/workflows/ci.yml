@@ -66,26 +66,43 @@ jobs:
           done < "$changed"
           echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
 
+  # A pull request run uses five macOS jobs at the same time: three debug shards, release and ios.
+  # That is the GitHub Free limit for macOS runners, so another macOS job in a pull request run
+  # would wait for a free slot. A tag build also runs version-matches-tag, which makes six; it
+  # queues behind the first job to finish (about four minutes, ios).
   debug:
+    name: debug (${{ matrix.runner }}, shard ${{ matrix.shard }})
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     strategy:
       fail-fast: false
       matrix:
         runner: [macos-26]
+        shard: [1, 2, 3]
     runs-on: ${{ matrix.runner }}
-    # The #272 measurements used to set this limit included macos-15 (38.7 min with a
-    # cache miss on run 47550301511). The limit has not been recalibrated since that
-    # runner was removed. A nesting or table regression can hang until the timeout.
+    # 55 minutes was set for the unsharded pass; each shard is expected to take about a third.
+    # Recalibrate after measuring.
     timeout-minutes: 55
     permissions:
       contents: read
     env:
       CONFIG: debug
+      # Must equal the number of matrix.shard entries. The check below fails the job if they
+      # disagree, because a matrix with fewer shards than SHARDS would leave tests unrun.
+      SHARDS: 3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Check that the shard count matches the matrix
+        env:
+          JOB_TOTAL: ${{ strategy.job-total }}
+        run: |
+          set -euo pipefail
+          if [[ "$JOB_TOTAL" != "$SHARDS" ]]; then
+            echo "::error::Expected $SHARDS debug matrix jobs, got $JOB_TOTAL. Check the shard count and use one runner."
+            exit 1
+          fi
       - name: Use Xcode 26
         run: |
           set -euo pipefail
@@ -101,26 +118,78 @@ jobs:
       # One cache per runner image, Xcode build, Package.resolved and configuration. A key that
       # hits is not saved again. A tag build neither reads nor writes it: the tagged tree is
       # compiled from nothing.
+      # The three shards share this key on purpose: on a miss all three compile from nothing,
+      # the first to finish saves, and the other two log that the key is already reserved and carry on.
+      # A key per shard would triple the stored size and leave ios with a choice of three.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: github.ref_type != 'tag'
         with:
           path: .build
           key: spm-${{ matrix.runner }}-${{ runner.arch }}-xcode${{ steps.xcode.outputs.version }}-debug-${{ hashFiles('Package.resolved') }}
       - run: swift --version
-      - run: swift build
+      # Compile the library, the CLI and every test target once. The test steps below pass --skip-build.
+      - name: Build
+        run: swift build --build-tests
+      # Every shard lists all tests and computes the same plan from that list, covering each test
+      # exactly once. The script checks that the union equals the list with no overlap and prints
+      # each shard's suite and test counts and the totals. The same table goes to the job summary.
+      # New suites are picked up automatically. Weights only balance the load.
+      - name: Plan this shard
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          set -euo pipefail
+          shard_dir="$RUNNER_TEMP/shard"
+          mkdir -p "$shard_dir"
+          # The release job already uses --list-tests on this runner image. The list goes to stdout
+          # and warnings go to stderr.
+          swift test --skip-build --list-tests > "$shard_dir/all-tests.txt"
+          python3 .github/scripts/test-shards.py plan --list "$shard_dir/all-tests.txt" \
+            --shards "$SHARDS" --shard "$SHARD" --weights .github/test-shards/weights.txt \
+            --own-process '^MarsDawnExportTests\.PDFCorpus' --out-dir "$shard_dir" \
+            --summary-file "$GITHUB_STEP_SUMMARY"
       # Not in parallel: the hosted runner has 3 CPUs, and with every suite running at once the
       # WebKit suites time out waiting for their pages and the timing-budget tests miss their
       # budgets. Run the suites serially (#22).
-      #
+      - name: Test, this shard's suites
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          set -euo pipefail
+          shard_dir="$RUNNER_TEMP/shard"
+          filter=$(cat "$shard_dir/main.filter")
+          if [[ -z "$filter" ]]; then
+            echo "No main-process suites on shard $SHARD."
+            exit 0
+          fi
+          swift test --skip-build --no-parallel --filter "$filter" 2>&1 | tee "$shard_dir/main.log"
+          python3 .github/scripts/test-shards.py verify-run --log "$shard_dir/main.log" \
+            --expect-file "$shard_dir/main.expect" --label "shard $SHARD main process"
       # The PDF corpus runs in a process of its own. Its long and fallback-boundary exports lift
       # the process's peak memory past 2 GB on the hosted runner, and TableBudgetTests checks
       # that same process-wide peak, so sharing a process failed it without any table regressing.
-      - run: swift test --no-parallel --skip 'MarsDawnExportTests\.PDFCorpus'
-      - run: swift test --no-parallel --filter 'MarsDawnExportTests\.PDFCorpus'
+      # The planner puts it on exactly one shard and never in a main process.
+      - name: Test, PDF corpus (a process of its own)
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          set -euo pipefail
+          shard_dir="$RUNNER_TEMP/shard"
+          filter=$(cat "$shard_dir/own.filter")
+          if [[ -z "$filter" ]]; then
+            echo "No PDF corpus on shard $SHARD."
+            exit 0
+          fi
+          swift test --skip-build --no-parallel --filter "$filter" 2>&1 | tee "$shard_dir/own.log"
+          python3 .github/scripts/test-shards.py verify-run --log "$shard_dir/own.log" \
+            --expect-file "$shard_dir/own.expect" --label "shard $SHARD PDF corpus process"
       # The worker-gate tests run in the suite on macOS 26. The CLI exports still check
       # wall-clock budgets end to end on the shared runner (mars-dawn-kit#15).
       - &export-cli
         name: Export documents through the CLI
+        # The CLI export check runs once in debug, on shard 1. The release job uses the same step
+        # through the alias and has no matrix.shard, so the second condition keeps it running there.
+        if: ${{ matrix.shard == 1 || matrix.shard == null }}
         run: |
           set -euo pipefail
           work=$(mktemp -d)
@@ -245,7 +314,9 @@ jobs:
       - *export-cli
 
   test:
-    # This gate requires both macOS 26 build configurations to pass.
+    # This gate requires the three debug shards and the release pass to pass. `needs.debug.result`
+    # is `success` only if every shard succeeded. A shard that failed or was cancelled makes it
+    # `failure` or `cancelled`, and the gate fails. `skipped` is accepted only for a documentation-only change.
     needs: [changes, debug, release]
     if: always()
     strategy:
@@ -348,8 +419,7 @@ jobs:
           set -euo pipefail
           version=$(xcodebuild -version)
           printf 'version=%s-%s\n' "$(awk 'NR == 1 {print $2}' <<<"$version")" "$(awk 'NR == 2 {print $3}' <<<"$version")" >> "$GITHUB_OUTPUT"
-      # Restore only: the debug job on this runner image owns this key, so its contents don't
-      # depend on which of the two jobs finishes first.
+      # Restore only: the debug shards on this runner image own this key, so ios never writes it.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: github.ref_type != 'tag'
         with:

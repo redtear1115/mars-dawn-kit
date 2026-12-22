@@ -22,7 +22,7 @@ On a machine with only a few cores, add `--no-parallel`. CI runs the suites seri
 
 What CI runs on macOS 26:
 
-- **debug:** `swift build`, then `swift test --no-parallel`. The PDF corpus runs in a process of its own, because its long exports raise the process's peak memory.
+- **debug:** `swift build --build-tests`, then `.github/scripts/test-shards.py` splits the suites into three shards from the `swift test --list-tests` output. The planner balances them using the measured times in `.github/test-shards/weights.txt` and also includes suites without a recorded time. Each shard runs its suites serially with `--no-parallel`. The PDF corpus runs in a process of its own on one shard, because its long exports raise the process's peak memory. The CLI export check runs on shard 1. The required check `test (macos-26)` is green only when all three shards and the release pass are green. To prove that the shards together cover every test, run `swift test --list-tests > all-tests.txt` and then `python3 .github/scripts/test-shards.py check --list all-tests.txt --shards 3 --weights .github/test-shards/weights.txt --own-process '^MarsDawnExportTests\.PDFCorpus'`.
 - **release:** `swift test -c release --no-parallel`. On a pull request only the configuration-sensitive suites run in release; pushes to `main` and tags run every suite except the Unicode scalar sweeps, which run in debug only. If you are touching anything platform-sensitive, it is worth running `swift test -c release` locally too.
 - **ios:** `xcodebuild -scheme MarsDawnKit -destination 'generic/platform=iOS' build`, then the PDF golden comparison (see below).
 - **CLI export smoke test:** exports a few documents through the built `marsdawn` and checks the output.
