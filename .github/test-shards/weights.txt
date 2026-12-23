@@ -1,0 +1,58 @@
+# Seconds per suite measured on a macOS 26 GitHub runner in a serial debug run.
+# Source: CI run 50468624650 (2026-12-19).
+# Weights are a balance hint. A suite missing here still runs with default weight 1.
+# Refresh from CI log lines such as "✔ Suite X passed after N seconds"
+# when the shards drift apart by more than a couple of minutes. Keep suite IDs here.
+MarsDawnExportTests.PDFCorpus 161
+MarsDawnKitTests.ScalarRendererTests 127
+MarsDawnKitTests.ScalarEscaperTests 82
+MarsDawnKitTests.ChangeMarksPageTests 44
+MarsDawnKitTests.PreviewCostCapTests 35
+MarsDawnKitTests.DetailsPageTests 34
+MarsDawnCLITests.ExportPNGCLITests 31
+MarsDawnKitTests.HTMLDocumentEndToEndTests 31
+MarsDawnExportTests.HandoutLayoutTests 30
+MarsDawnKitTests.CalloutSecurityTests 30
+MarsDawnExportTests.CountMatchesPageTests 27
+MarsDawnKitTests.WorkerGateTests 22
+MarsDawnExportTests.MermaidCorpusTests 20
+MarsDawnKitTests.PreviewMermaidErrorTests 20
+MarsDawnKitTests.TableBudgetTests 20
+MarsDawnExportTests.ManualLayoutTests 18
+MarsDawnKitTests.PreconnectRuleBehaviorTests 18
+MarsDawnExportTests.BlankPageTests 17
+MarsDawnCLITests.ThemePreviewCLITests 15
+MarsDawnKitTests.ByteCapTests 15
+MarsDawnKitTests.DataDocumentHostTests 14
+MarsDawnKitTests.MarkdownParsingTimingTests 14
+MarsDawnKitTests.DetailsGroupingCostTests 13
+MarsDawnKitTests.ThemeMermaidVariablesTests 13
+MarsDawnCLITests.LayoutDeprecationTests 12
+MarsDawnExportTests.PrintGroupingTests 11
+MarsDawnKitTests.DataDocumentBombTests 11
+MarsDawnKitTests.PreviewFoldPageTests 11
+MarsDawnKitTests.SecureOnlyRuleBehaviorTests 11
+MarsDawnCLITests.DetailsCLITests 10
+MarsDawnExportTests.CostCapExportTests 10
+MarsDawnKitTests.DataDocumentPageTests 10
+MarsDawnKitTests.ThemeIDPatternPageTests 9
+MarsDawnKitTests.HTMLDocumentSchemeHandlerTests 8
+MarsDawnKitTests.PreviewMermaidRedrawSafetyTests 8
+MarsDawnKitTests.PreviewMermaidSequenceLabelTests 8
+MarsDawnExportTests.ToUnicodeRepairTests 7
+MarsDawnKitTests.MarkdownNestingTests 7
+MarsDawnKitTests.NodeBudgetTests 7
+MarsDawnKitTests.StackMarginTests 7
+MarsDawnKitTests.ThemeHostilePaletteImageRequestTests 7
+MarsDawnCLITests.ExportJSONContractTests 6
+MarsDawnExportTests.CollapsibleExportTests 6
+MarsDawnExportTests.MermaidExportWaitTests 6
+MarsDawnKitTests.ContentLanguagePageTests 6
+MarsDawnKitTests.PreviewMathZoomTests 6
+MarsDawnKitTests.PreviewUpdatePoolTests 6
+MarsDawnKitTests.InlineMarksTests 5
+MarsDawnKitTests.InsecureImageTests 5
+MarsDawnKitTests.MathExtractorTests 5
+MarsDawnKitTests.PreviewTextScaleTests 5
+MarsDawnKitTests.PreviewWKWebViewGateTests 5
+MarsDawnKitTests.ThemeRegistryGoldenTests 5

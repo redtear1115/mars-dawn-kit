@@ -21,6 +21,9 @@ jobs:
       - name: Test the formula editor
         run: ruby .github/scripts/tap-bump-test.rb
 
+      - name: Test the shard planner
+        run: python3 .github/scripts/test-shards-test.py
+
       - name: Install SwiftLint 0.65.1
         shell: bash
         run: |
