@@ -87,20 +87,28 @@ jobs:
       contents: read
     env:
       CONFIG: debug
-      # Must equal the number of matrix.shard entries. The check below fails the job if they
-      # disagree, because a matrix with fewer shards than SHARDS would leave tests unrun.
+      # The matrix must list 1 through SHARDS in order. The check below enforces both
+      # the number of jobs and the order of the shard entries.
       SHARDS: 3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Check that the shard count matches the matrix
+      # If all SHARDS jobs pass, the matrix lists 1 through SHARDS in order, each once.
+      # A duplicate such as [1, 2, 2] or a gap fails the job whose index disagrees.
+      - name: Check that the matrix lists each shard once
         env:
           JOB_TOTAL: ${{ strategy.job-total }}
+          JOB_INDEX: ${{ strategy.job-index }}
+          SHARD: ${{ matrix.shard }}
         run: |
           set -euo pipefail
           if [[ "$JOB_TOTAL" != "$SHARDS" ]]; then
             echo "::error::Expected $SHARDS debug matrix jobs, got $JOB_TOTAL. Check the shard count and use one runner."
+            exit 1
+          fi
+          if [[ "$SHARD" != "$((JOB_INDEX + 1))" ]]; then
+            echo "::error::Matrix entry $JOB_INDEX has shard $SHARD, expected $((JOB_INDEX + 1)). List the shards in order, 1 to $SHARDS, each once."
             exit 1
           fi
       - name: Use Xcode 26
@@ -133,7 +141,9 @@ jobs:
       # Every shard lists all tests and computes the same plan from that list, covering each test
       # exactly once. The script checks that the union equals the list with no overlap and prints
       # each shard's suite and test counts and the totals. The same table goes to the job summary.
-      # New suites are picked up automatically. Weights only balance the load.
+      # A new flat swift-testing suite is picked up automatically. XCTest, nested suites and
+      # file-level @Test functions make this step fail with an explanation (see the docstring
+      # of test-shards.py). Weights only balance the load.
       - name: Plan this shard
         env:
           SHARD: ${{ matrix.shard }}

@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 r"""Plan SwiftPM test shards and verify their run counts.
 
-A unit is the part of a test ID before the first slash. Nested suites stay
-with their outer suite, and free functions stay with their module. Units
-matching --own-process run separately so PDFCorpus cannot raise the
+A unit is a flat swift-testing suite. Test IDs must look like Module.Suite/test().
+XCTest, nested suites and file-level @Test functions are rejected because
+verify-run counts suites and tests from swift-testing's summary line,
+"Test run with N tests in M suites", and each filter is anchored on Module.Suite/.
+Units matching --own-process run separately so PDFCorpus cannot raise the
 process-wide peak measured by TableBudgetTests.
 
 Weights guide balance only. Every listed unit runs, using the default weight
@@ -13,6 +15,8 @@ using the unit ID from the test list.
 
 To verify that the shard union equals the full list with no overlap:
     swift test --skip-build --list-tests > all-tests.txt; python3 .github/scripts/test-shards.py check --list all-tests.txt --shards 3 --weights .github/test-shards/weights.txt --own-process '^MarsDawnExportTests\.PDFCorpus'
+
+Run the planner's own tests with python3 .github/scripts/test-shards-test.py.
 """
 
 import argparse
@@ -24,8 +28,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 
-TEST_ID = re.compile(r"([^/\s]+)/\S+")
-ESCAPE_REGEX = re.compile(r"[^A-Za-z0-9_]")
+ESCAPE_REGEX = re.compile(r"[\\^$.|?*+()\[\]{}]")
 ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 RUN_COUNTS = re.compile(r"\bTest run with (\d+) tests? in (\d+) suites? (?:passed|failed)\b")
 
@@ -43,19 +46,43 @@ def warn(message):
 
 def read_tests(path):
     counts = Counter()
-    invalid = []
+    invalid = {}
     with path.open(encoding="utf-8") as lines:
         for number, raw in enumerate(lines, 1):
             line = raw.rstrip("\n")
             if not line.strip():
                 continue
-            match = TEST_ID.fullmatch(line)
-            if match:
-                counts[match[1]] += 1
+            parts = line.split("/")
+            if re.search(r"\s", line) or not all(parts):
+                kind = "not a test ID"
+            elif len(parts) > 2:
+                kind = "nested suite"
+            elif len(parts) == 1:
+                kind = "file-level @Test function"
+            elif not parts[1].endswith(")"):
+                kind = "XCTest"
             else:
-                invalid.append(f"  line {number}: {line!r}")
+                counts[parts[0]] += 1
+                continue
+            invalid.setdefault(kind, []).append((number, line))
     if invalid:
-        raise ValueError(f"{path}: invalid test IDs:\n" + "\n".join(invalid))
+        message = [f"{path}: sharding supports only flat swift-testing suites shaped Module.Suite/test()."]
+        for kind, heading in (
+            ("XCTest", "XCTest tests (the name after the slash has no parameter list):"),
+            ("nested suite", "nested suites (more than one slash):"),
+            ("file-level @Test function", "file-level @Test functions (no suite, so no slash):"),
+            ("not a test ID", "lines that are not test IDs:"),
+        ):
+            entries = invalid.get(kind)
+            if not entries:
+                continue
+            message.append(heading)
+            message.extend(f"  line {number}: {line!r}" for number, line in entries[:5])
+            if len(entries) > 5:
+                message.append(f"  ... and {len(entries) - 5} more")
+        message.append("Move the tests into a flat swift-testing @Suite, or extend "
+                       ".github/scripts/test-shards.py to support them.")
+        raise ValueError("\n".join(message))
     return counts
 
 
@@ -125,12 +152,15 @@ def make_plan(args):
     if not counts:
         # An empty list means the listing failed. Planning from it would hand every shard zero tests.
         raise ValueError(f"{args.list}: no tests listed")
+    own_pattern = re.compile(args.own_process) if args.own_process is not None else None
+    if own_pattern is not None and not any(own_pattern.search(unit) for unit in counts):
+        raise ValueError(f"--own-process {args.own_process!r} matches no listed suite; "
+                         "a renamed suite would silently run in a main process instead of its own")
     measured = read_weights(args.weights)
     for unit in sorted(measured.keys() - counts.keys()):
         warn(f"weight for {unit} matches no listed unit")
     default = parse_weight(args.default_weight, "--default-weight")
     weights = {unit: measured.get(unit, default) for unit in counts}
-    own_pattern = re.compile(args.own_process) if args.own_process is not None else None
 
     shards = [Shard() for _ in range(args.shards)]
     for unit in sorted(weights, key=lambda unit: (weights[unit].copy_negate(), unit)):
