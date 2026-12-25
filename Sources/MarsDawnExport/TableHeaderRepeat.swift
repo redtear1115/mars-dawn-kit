@@ -100,6 +100,16 @@ enum TableHeaderRepeat {
       }
       return row;
     };
+    // Starts the table on a new page, with the headings right above it. False if it already does.
+    const startOnNewPage = (table) => {
+      let first = table;
+      while (first.previousElementSibling && /^H[1-6]$/.test(first.previousElementSibling.tagName)) {
+        first = first.previousElementSibling;
+      }
+      if (first.classList.contains(breakBefore)) return false;
+      first.classList.add(breakBefore);
+      return true;
+    };
     for (const entry of state.tables) {
       for (let f = 0; f < entry.fragments.length; f++) {
         const fragment = entry.fragments[f];
@@ -107,28 +117,33 @@ enum TableHeaderRepeat {
         if (start === undefined) continue;
         // A page between two tables is the foot of the first one's last row: its text fit, the
         // rest of its box didn't, and the forced break left that page otherwise blank. The row
-        // goes over with the next table.
+        // goes over with the next table. If it is the first table's only row, the header would be
+        // left alone: the table is put back together and starts on the next page instead.
         const before = entry.fragments[f - 1];
-        if (before && before.rows.length > 1 && start - pages[before.rows[before.rows.length - 1].key] > 1) {
-          const moved = before.rows.pop();
-          const body = fragment.table.tBodies[0];
-          body.prepend(moved.row);
-          fragment.rows.unshift(moved);
-          return true;
+        if (before && start - pages[before.rows[before.rows.length - 1].key] > 1) {
+          if (before.rows.length > 1) {
+            const moved = before.rows.pop();
+            fragment.table.tBodies[0].prepend(moved.row);
+            fragment.rows.unshift(moved);
+            return true;
+          }
+          if (f === 1 && startOnNewPage(before.table)) {
+            const body = before.rows[0].row.parentElement;
+            for (const later of entry.fragments.splice(1)) {
+              for (const item of later.rows) body.append(item.row);
+              before.rows.push(...later.rows);
+              later.table.remove();
+            }
+            return true;
+          }
         }
         const k = fragment.rows.findIndex((r) => pages[r.key] !== undefined && pages[r.key] !== start);
         if (k < 0) continue;
         const table = fragment.table;
         if (k === 0) {
-          // The header alone at the foot of a page: the table starts on the next one, with the
-          // headings right above it.
-          let first = table;
-          while (first.previousElementSibling && /^H[1-6]$/.test(first.previousElementSibling.tagName)) {
-            first = first.previousElementSibling;
-          }
-          if (first.classList.contains(breakBefore)) continue;
-          first.classList.add(breakBefore);
-          return true;
+          // The header alone at the foot of a page: the table starts on the next one.
+          if (startOnNewPage(table)) return true;
+          continue;
         }
         const measured = measuring(() => ({
           header: table.tHead.getBoundingClientRect().height,

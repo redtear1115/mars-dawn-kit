@@ -66,13 +66,14 @@ struct TableHeaderRepeatTests {
 
     /// Wherever the table starts on its page, the header is never left alone at the foot.
     /// The table is taller than what stays with its heading, and `filler` paragraphs move the
-    /// page's end through it row by row.
-    @Test(arguments: Array(10...22))
-    func aHeaderIsNeverLeftAtTheFootOfAPage(filler: Int) async throws {
+    /// page's end through it row by row. Nor is a page left blank where only the first row fits
+    /// under the header and its box runs past the foot (Letter, 18 fillers, on macOS 27).
+    @Test(arguments: Array(10...22), [DocumentExporter.Paper.a4, .letter])
+    func aHeaderIsNeverLeftAtTheFootOfAPage(filler: Int, paper: DocumentExporter.Paper) async throws {
         let markdown = (0..<filler).map { "Filler \($0)." }.joined(separator: "\n\n")
             + "\n\n## Heading\n\n" + Self.table("C", rows: 12) + "\n"
-        let pages = try await Self.pageTexts(markdown, layout: .document, paper: .a4)
-        Self.expectHeaderOnEveryPage(pages, prefix: "C", rows: 12, "filler \(filler)")
+        let pages = try await Self.pageTexts(markdown, layout: .document, paper: paper)
+        Self.expectHeaderOnEveryPage(pages, prefix: "C", rows: 12, "filler \(filler) \(paper)")
     }
 }
 #endif
