@@ -36,12 +36,13 @@ struct TableHeaderRepeatTests {
     @discardableResult
     static func expectHeaderOnEveryPage(
         _ pages: [String], prefix: String, rows: Int, _ context: String, sourceLocation: SourceLocation = #_sourceLocation
-    ) -> Int {
+    ) throws -> Int {
+        let row = try Regex("\(prefix)([0-9]{2})")
         var printed: [Int] = []
         var tablePages = 0
         for (index, text) in pages.enumerated() {
             #expect(!text.isEmpty, "\(context): page \(index + 1) is blank", sourceLocation: sourceLocation)
-            let numbers = text.matches(of: try! Regex("\(prefix)([0-9]{2})")).compactMap { $0.output[1].substring.flatMap { Int($0) } }
+            let numbers = text.matches(of: row).compactMap { $0.output[1].substring.flatMap { Int($0) } }
             printed += numbers
             if !numbers.isEmpty { tablePages += 1 }
             #expect(numbers.isEmpty != text.contains("\(prefix)KEY"),
@@ -58,8 +59,8 @@ struct TableHeaderRepeatTests {
         let markdown = "# Tables\n\nBefore.\n\n" + Self.table("A", rows: 70)
             + "\n\nBetween.\n\n" + Self.table("B", rows: 45) + "\n\nAfter.\n"
         let pages = try await Self.pageTexts(markdown, layout: layout, paper: paper)
-        let first = Self.expectHeaderOnEveryPage(pages, prefix: "A", rows: 70, "\(layout) \(paper)")
-        let second = Self.expectHeaderOnEveryPage(pages, prefix: "B", rows: 45, "\(layout) \(paper)")
+        let first = try Self.expectHeaderOnEveryPage(pages, prefix: "A", rows: 70, "\(layout) \(paper)")
+        let second = try Self.expectHeaderOnEveryPage(pages, prefix: "B", rows: 45, "\(layout) \(paper)")
         #expect(first >= 3, "precondition: table A runs over pages: \(first)")
         #expect(second >= 2, "precondition: table B runs over pages: \(second)")
     }
@@ -73,7 +74,7 @@ struct TableHeaderRepeatTests {
         let markdown = (0..<filler).map { "Filler \($0)." }.joined(separator: "\n\n")
             + "\n\n## Heading\n\n" + Self.table("C", rows: 12) + "\n"
         let pages = try await Self.pageTexts(markdown, layout: .document, paper: paper)
-        Self.expectHeaderOnEveryPage(pages, prefix: "C", rows: 12, "filler \(filler) \(paper)")
+        try Self.expectHeaderOnEveryPage(pages, prefix: "C", rows: 12, "filler \(filler) \(paper)")
     }
 }
 #endif
