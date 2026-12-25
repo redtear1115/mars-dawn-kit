@@ -746,7 +746,8 @@ public final class DocumentExporter: NSObject, WKNavigationDelegate {
             if let destination = manualDestination(of: operation) {
                 try hooks.beforePrint?(operation)
                 try await exporter.isolateRadicals(source: markdown)
-                try await exporter.repeatTableHeaders(configured: operation, host: host)
+                let probes = try await exporter.repeatTableHeaders(configured: operation, host: host)
+                hooks.tableProbes?(probes)
                 let completed = try await exporter.runHandout(
                     markdown: markdown, header: header, token: token, tables: tables, displayName: displayName, configured: operation,
                     destination: destination, host: host, hooks: hooks
@@ -756,7 +757,10 @@ public final class DocumentExporter: NSObject, WKNavigationDelegate {
         }
         try hooks.beforePrint?(operation)
         if operation.printInfo.jobDisposition == .save { try await exporter.isolateRadicals(source: markdown) }
-        if manualDestination(of: operation) != nil { try await exporter.repeatTableHeaders(configured: operation, host: host) }
+        if manualDestination(of: operation) != nil {
+            let probes = try await exporter.repeatTableHeaders(configured: operation, host: host)
+            hooks.tableProbes?(probes)
+        }
         let completed = await exporter.run(operation, host: host)
         // A PDF saved to a file gets its text layer repaired: CJK radicals where the page shows
         // ideographs (mars-dawn-kit#18). Printing to paper has no text layer to repair.

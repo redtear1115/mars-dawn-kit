@@ -7,9 +7,18 @@ import WebKit
 ///
 /// WebKit prints `thead` once: `display: table-header-group` does not repeat it, and a forced
 /// break on a row or row group is ignored. So the table is split into one table per page, each
-/// with a copy of the header, and each after the first breaks before. Where the pages end comes
-/// from a probe print: an invisible marker at the end of every cell, found again with PDFKit.
-/// Column widths are the unsplit table's, held by a zero-height row of that width per table.
+/// with a copy of the header, and each after the first breaks before.
+///
+/// Two things are needed to place the breaks, and each comes from where WebKit can tell it:
+/// - how tall every row prints and how much WebKit shrinks the page: the DOM, laid out with
+///   print's media rules at the width WebKit prints at (`measureScript`);
+/// - where on its page each table starts: a probe print, with an invisible marker at the end
+///   of every cell, found again with PDFKit.
+///
+/// Every table is planned from one probe (`plan`): a table after one that changed is planned from
+/// where the change should leave it, and the next probe corrects what was wrong. Each probe
+/// settles at least the first table that was not yet right. Column widths are the unsplit
+/// table's, held by a zero-height row of that width per table.
 ///
 /// Only a job that saves straight to a file gets this: a print panel can change the paper, and
 /// breaks placed for one paper are wrong on another.
@@ -17,11 +26,127 @@ import WebKit
 /// Left as they are: a table with no `thead`, a nested one, one with a `tfoot` or with a cell
 /// spanning rows or columns.
 enum TableHeaderRepeat {
-    /// At most this many probe prints: one per table that crosses a page or row moved over, and
-    /// one to confirm.
+    /// A bound on the probe prints. It is met only if the plans never settle; every table then
+    /// keeps the split planned last, with its headers.
     static let maxProbes = 40
     /// Kept free at the foot of a planned page, CSS px, for rounding.
-    static let slack = 4.0
+    static let slack = 6.0
+    /// WebKit's largest shrink of a page whose content is wider than it (its smallest is
+    /// `HandoutLayout.printLayoutScale`).
+    static let maxShrink = 2.0
+
+    /// What `measureScript` read of one table, CSS px.
+    struct Table: Equatable {
+        /// The header row's height, and each body row's.
+        var header: Double
+        var rows: [Double]
+        /// From the table's top to the header's marker.
+        var marker: Double
+        /// From the top of the headings right above the table to the table's.
+        var lead: Double
+        /// From the table's bottom to the next table's top (0 for the last one).
+        var gap: Double
+        /// Whether a forced break lies in that gap, so this table doesn't move the next.
+        var gapBreaks: Bool
+        /// Whether the page's CSS keeps the table whole (`break-inside: avoid`).
+        var keptWhole: Bool
+        /// The table's bottom margin. WebKit counts it when it decides a table it keeps whole
+        /// fits.
+        var margin: Double
+    }
+
+    /// Where one table breaks.
+    struct Plan: Equatable {
+        /// Whether the table (with its headings) starts a new page.
+        var newPage = false
+        /// The first body row of each page after its first.
+        var cuts: [Int] = []
+    }
+
+    /// Splits `table`, whose top is `start` below the top of its page, into pages `capacity`
+    /// tall. `end` is how far down its last page it reaches. `mayMove` is false while something
+    /// above the table has changed since the probe: a table moved to a new page is never seen
+    /// where it would fall again, so that is only decided from a `start` that still holds.
+    static func plan(_ table: Table, start: Double, capacity: Double, mayMove: Bool = true) -> (plan: Plan, end: Double) {
+        let whole = table.keptWhole ? capacity - table.margin : capacity
+        let total = table.header + table.rows.reduce(0, +)
+        if start + total <= whole { return (Plan(), start + total) }
+        // WebKit moves a table it keeps whole to a new page by itself.
+        if table.keptWhole && total <= whole { return (Plan(), total) }
+        var result = Plan()
+        var used = start + table.header
+        // The header never stays alone at the foot of a page.
+        if mayMove, let first = table.rows.first, used + first > capacity, table.lead + table.header + first <= capacity {
+            result.newPage = true
+            used = table.lead + table.header
+        }
+        var onPage = 0
+        for (index, height) in table.rows.enumerated() {
+            // At least one row a page, however tall.
+            if onPage > 0 && used + height > capacity {
+                result.cuts.append(index)
+                used = table.header
+                onPage = 0
+            }
+            used += height
+            onPage += 1
+        }
+        return (result, used)
+    }
+
+    /// Plans every table from one probe. `starts` is each table's top on its page as the last
+    /// plan took it, `plans` what the probed page was split by; both are updated. `markers`
+    /// finds the printed markers; `scale` turns their points into CSS px, and `topMargin` is the
+    /// page's, in points. Returns whether any plan changed.
+    static func replan(
+        _ tables: [Table], markers: [String: Marker], scale: Double, topMargin: Double, capacity: Double,
+        plans: inout [Plan], starts: inout [Double?], shaved: inout [Double]
+    ) -> Bool {
+        var changed = false
+        var predicted: Double?
+        for (index, table) in tables.enumerated() {
+            guard let header = markers["T\(index)H0"] else { predicted = nil; continue }
+            let observed = (header.top - topMargin) * scale - table.marker
+            // The page was split for this start, and a fragment still ran over: the table prints a
+            // little taller than measured, so its pages get just less than that fragment's height.
+            let expected = plans[index].newPage ? table.lead : starts[index]
+            if let expected, abs(observed - expected) < 3, let over = overflow(table: index, plan: plans[index], rows: table.rows.count, markers: markers) {
+                let height = (over.lowerBound == 0 ? expected : 0) + table.header + table.rows[over].reduce(0, +)
+                shaved[index] = max(shaved[index], capacity - height + 1)
+            }
+            // A table the probed page moved to a new page is seen there, not where it would fall:
+            // it keeps its start while nothing above it changes, and is looked at again if
+            // something does.
+            let start = predicted ?? (plans[index].newPage && !changed ? starts[index] ?? observed : observed)
+            let (plan, end) = plan(table, start: start, capacity: capacity - shaved[index], mayMove: !changed)
+            let moved = plan != plans[index] || (predicted != nil && abs(start - observed) > 1)
+            if plan != plans[index] { changed = true }
+            plans[index] = plan
+            starts[index] = start
+            predicted = nil
+            if moved && !table.gapBreaks {
+                var next = end + table.gap
+                if next >= capacity { next -= capacity }
+                predicted = max(0, next)
+            }
+        }
+        return changed
+    }
+
+    /// The rows of the first fragment of table `index` that didn't all print on its header's
+    /// page, or that pushed a blank page before the next fragment.
+    static func overflow(table index: Int, plan: Plan, rows: Int, markers: [String: Marker]) -> Range<Int>? {
+        let bounds = [0] + plan.cuts + [rows]
+        for fragment in 0..<(bounds.count - 1) {
+            let range = bounds[fragment]..<bounds[fragment + 1]
+            guard range.count > 1, let header = markers["T\(index)H\(fragment)"] else { continue }
+            let pages = range.compactMap { markers["T\(index)R\($0)"]?.page }
+            guard let last = pages.last else { continue }
+            let next = markers["T\(index)H\(fragment + 1)"]?.page
+            if pages.contains(where: { $0 != header.page }) || (next.map { $0 - last > 1 } ?? false) { return range }
+        }
+        return nil
+    }
 
     /// Marks the rows of every table that could be split, and returns how many tables there are.
     static let markScript = """
@@ -62,30 +187,80 @@ enum TableHeaderRepeat {
       const rows = [...table.rows].slice(table.tHead.rows.length);
       rows.forEach((row, r) => mark(row, "T" + t + "R" + r));
       state.tables.push({
-        fragments: [{ table: table, key: "T" + t + "H0", rows: rows.map((row, r) => ({ row: row, key: "T" + t + "R" + r })) }],
-        index: t,
+        table: table,
+        rows: rows.map((row) => ({ row: row, body: row.parentElement })),
+        keys: rows.map((row, r) => "T" + t + "R" + r),
+        copies: [],
+        broken: null,
+        sizer: null,
       });
       mark(table.tHead.rows[0], "T" + t + "H0");
     });
     return eligible.length;
     """
 
-    /// Reads where the probe put each marker (`pages`: key to page index) and splits the first
-    /// table that still crosses a page. Returns whether it changed anything.
-    static let splitScript = """
+    /// Reads how every marked table prints. Run it with the page's media set to `print`: the
+    /// page is laid out as wide as WebKit prints it, `HandoutLayout.printLayoutScale` times the
+    /// printable width, or as much wider as the content needs, up to `maxShrink` times.
+    static let measureScript = """
+    const state = globalThis.marsDawnTables;
+    if (!state) return null;
+    const sheet = document.createElement("style");
+    const widthOf = (scale) => "html { width: " + (printableWidth * scale) + "px; }"
+      + " .markdown-body, [data-theme] .markdown-body { max-width: none; }";
+    sheet.textContent = widthOf(minScale);
+    document.head.append(sheet);
+    try {
+      let scale = minScale;
+      const needed = document.documentElement.scrollWidth;
+      if (needed > printableWidth * scale + 1) {
+        scale = Math.min(maxScale, needed / printableWidth);
+        sheet.textContent = widthOf(scale);
+      }
+      const rect = (el) => el.getBoundingClientRect();
+      // The headings right above a table go to a new page with it.
+      const lead = (table) => {
+        let first = table;
+        while (first.previousElementSibling && /^H[1-6]$/.test(first.previousElementSibling.tagName)) {
+          first = first.previousElementSibling;
+        }
+        return rect(table).top - rect(first).top;
+      };
+      const breaks = [...document.querySelectorAll(".export-page-break, .export-h1-break")];
+      const follows = (a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+      const tables = state.tables.map((entry, t) => {
+        const table = entry.table, next = state.tables[t + 1];
+        const header = table.tHead.rows[0];
+        entry.widths = [...header.cells].map((cell) => {
+          const css = getComputedStyle(cell);
+          const inner = rect(cell).width - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight)
+            - (parseFloat(css.borderLeftWidth) + parseFloat(css.borderRightWidth)) / (css.borderCollapse === "collapse" ? 2 : 1);
+          return Math.max(0, Math.floor(inner * 100) / 100);
+        });
+        const markers = [...header.querySelectorAll("." + token + "-row")].map((span) => rect(span).top);
+        return {
+          header: rect(table.tHead).height,
+          rows: entry.rows.map((item) => rect(item.row).height),
+          marker: Math.min(...markers) - rect(table).top,
+          lead: lead(table),
+          gap: next ? Math.max(0, rect(next.table).top - rect(table).bottom) : 0,
+          gapBreaks: !!next && breaks.some((el) => !table.contains(el) && follows(table, el)
+            && (el === next.table || el.contains(next.table) || follows(el, next.table))),
+          keptWhole: getComputedStyle(table).breakInside === "avoid",
+          margin: parseFloat(getComputedStyle(table).marginBottom) || 0,
+        };
+      });
+      return { scale: scale, tables: tables };
+    } finally {
+      sheet.remove();
+    }
+    """
+
+    /// Puts every table back together, then splits each as `plans` say.
+    static let applyScript = """
     const state = globalThis.marsDawnTables;
     if (!state) return false;
     const breakBefore = "export-page-break";
-    // The layout the table prints in: the page `scale` times the printable width, print's table
-    // and body rules. Heights and column widths read under it are the printed ones.
-    const measuring = (measure) => {
-      const style = document.createElement("style");
-      style.textContent = "html { width: " + layoutWidth + "px; }"
-        + " .markdown-body, [data-theme] .markdown-body { max-width: none; padding: 0; }"
-        + " table { display: table; width: auto; overflow: visible; }";
-      document.head.append(style);
-      try { return measure(); } finally { style.remove(); }
-    };
     // Holds the columns at `widths`: a row of no height whose cells are exactly that wide.
     const sizer = (widths) => {
       const row = document.createElement("tr");
@@ -100,109 +275,65 @@ enum TableHeaderRepeat {
       }
       return row;
     };
-    // Starts the table on a new page, with the headings right above it. False if it already does.
-    const startOnNewPage = (table) => {
-      let first = table;
-      while (first.previousElementSibling && /^H[1-6]$/.test(first.previousElementSibling.tagName)) {
-        first = first.previousElementSibling;
-      }
-      if (first.classList.contains(breakBefore)) return false;
-      first.classList.add(breakBefore);
-      return true;
-    };
     for (const entry of state.tables) {
-      for (let f = 0; f < entry.fragments.length; f++) {
-        const fragment = entry.fragments[f];
-        const start = pages[fragment.key];
-        if (start === undefined) continue;
-        // A page between two tables is the foot of the first one's last row: its text fit, the
-        // rest of its box didn't, and the forced break left that page otherwise blank. The row
-        // goes over with the next table. If it is the first table's only row, the header would be
-        // left alone: the table is put back together and starts on the next page instead.
-        const before = entry.fragments[f - 1];
-        if (before && start - pages[before.rows[before.rows.length - 1].key] > 1) {
-          if (before.rows.length > 1) {
-            const moved = before.rows.pop();
-            fragment.table.tBodies[0].prepend(moved.row);
-            fragment.rows.unshift(moved);
-            return true;
-          }
-          if (f === 1 && startOnNewPage(before.table)) {
-            const body = before.rows[0].row.parentElement;
-            for (const later of entry.fragments.splice(1)) {
-              for (const item of later.rows) body.append(item.row);
-              before.rows.push(...later.rows);
-              later.table.remove();
-            }
-            return true;
-          }
-        }
-        const k = fragment.rows.findIndex((r) => pages[r.key] !== undefined && pages[r.key] !== start);
-        if (k < 0) continue;
-        const table = fragment.table;
-        if (k === 0) {
-          // The header alone at the foot of a page: the table starts on the next one.
-          if (startOnNewPage(table)) return true;
-          continue;
-        }
-        const measured = measuring(() => ({
-          header: table.tHead.getBoundingClientRect().height,
-          rows: fragment.rows.map((r) => r.row.getBoundingClientRect().height),
-          widths: [...table.tHead.rows[0].cells].map((cell) => {
-            const css = getComputedStyle(cell);
-            const inner = cell.getBoundingClientRect().width - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight)
-              - (parseFloat(css.borderLeftWidth) + parseFloat(css.borderRightWidth)) / (css.borderCollapse === "collapse" ? 2 : 1);
-            return Math.max(0, Math.floor(inner * 100) / 100);
-          }),
-        }));
-        if (!entry.widths) {
-          entry.widths = measured.widths;
-          table.tHead.append(sizer(entry.widths));
-        }
-        // Fill page after page with the rows after the break, header first.
-        const moved = fragment.rows.splice(k);
-        let next = 0, last = table;
-        const added = [];
-        while (next < moved.length) {
-          let used = measured.header, end = next;
-          while (end < moved.length && (end === next || used + measured.rows[k + end] <= capacity)) {
-            used += measured.rows[k + end];
-            end++;
-          }
-          const copy = table.cloneNode(false);
-          copy.removeAttribute("id");
-          copy.classList.add(breakBefore);
-          copy.style.marginTop = "0";
-          for (const group of table.querySelectorAll(":scope > colgroup")) copy.append(group.cloneNode(true));
-          const head = table.tHead.cloneNode(true);
-          head.querySelectorAll("[id]").forEach((el) => el.removeAttribute("id"));
-          const key = "T" + entry.index + "H" + (entry.fragments.length + added.length);
-          for (const marker of head.querySelectorAll("." + token + "-row")) {
-            marker.textContent = token + key + "Z";
-            state.marks.push(marker);
-          }
-          copy.append(head);
-          let body = null, source = null;
-          for (const item of moved.slice(next, end)) {
-            if (item.row.parentElement !== source) {
-              source = item.row.parentElement;
-              body = source.cloneNode(false);
-              body.removeAttribute("id");
-              copy.append(body);
-            }
-            body.append(item.row);
-          }
-          last.after(copy);
-          last = copy;
-          added.push({ table: copy, key: key, rows: moved.slice(next, end) });
-          next = end;
-        }
-        entry.fragments.splice(f + 1, 0, ...added);
-        for (const body of [...table.tBodies]) if (!body.rows.length) body.remove();
-        return true;
-      }
+      for (const copy of entry.copies) copy.remove();
+      entry.copies = [];
+      for (const item of entry.rows) item.body.append(item.row);
+      if (entry.sizer) entry.sizer.remove();
+      entry.sizer = null;
+      entry.table.style.removeProperty("break-inside");
+      if (entry.broken) entry.broken.classList.remove(breakBefore);
+      entry.broken = null;
     }
-    return false;
+    state.tables.forEach((entry, t) => {
+      const plan = plans[t], table = entry.table;
+      if (plan.newPage) {
+        let first = table;
+        while (first.previousElementSibling && /^H[1-6]$/.test(first.previousElementSibling.tagName)) {
+          first = first.previousElementSibling;
+        }
+        if (!first.classList.contains(breakBefore)) {
+          first.classList.add(breakBefore);
+          entry.broken = first;
+        }
+      }
+      if (!plan.cuts.length) return;
+      // A fragment is never kept whole: WebKit would move one that runs a little over to a new
+      // page by itself, and the probe could no longer tell where it was planned to start.
+      table.style.setProperty("break-inside", "auto");
+      entry.sizer = sizer(entry.widths);
+      table.tHead.append(entry.sizer);
+      let last = table;
+      plan.cuts.forEach((from, f) => {
+        const to = f + 1 < plan.cuts.length ? plan.cuts[f + 1] : entry.rows.length;
+        const copy = table.cloneNode(false);
+        copy.removeAttribute("id");
+        copy.classList.add(breakBefore);
+        copy.style.marginTop = "0";
+        for (const group of table.querySelectorAll(":scope > colgroup")) copy.append(group.cloneNode(true));
+        const head = table.tHead.cloneNode(true);
+        head.querySelectorAll("[id]").forEach((el) => el.removeAttribute("id"));
+        for (const marker of head.querySelectorAll("." + token + "-row")) {
+          marker.textContent = token + "T" + t + "H" + (f + 1) + "Z";
+          state.marks.push(marker);
+        }
+        copy.append(head);
+        let body = null, source = null;
+        for (const item of entry.rows.slice(from, to)) {
+          if (item.body !== source) {
+            source = item.body;
+            body = source.cloneNode(false);
+            body.removeAttribute("id");
+            copy.append(body);
+          }
+          body.append(item.row);
+        }
+        last.after(copy);
+        last = copy;
+        entry.copies.push(copy);
+      });
+    });
+    return true;
     """
 
     static let unmarkScript = """
@@ -214,17 +345,29 @@ enum TableHeaderRepeat {
     return true;
     """
 
-    /// Each marker's page in `document`. A key found on several pages counts on the last: a
-    /// row's cells can end on different pages, and macOS 27.2 also prints what starts a new
-    /// page at the foot of the page before (kit#250).
-    static func pages(token: String, in document: PDFDocument) -> [String: Int] {
+    /// Where a marker printed: its page, and how far below the page's top, in points.
+    struct Marker: Equatable {
+        var page: Int
+        var top: Double
+    }
+
+    /// Each marker in `document`. A key found on several pages counts on the last: a row's
+    /// cells can end on different pages, and macOS 27.2 also prints what starts a new page at
+    /// the foot of the page before (kit#250). On that page the highest one counts.
+    static func markers(token: String, in document: PDFDocument) -> [String: Marker] {
         guard let regex = try? NSRegularExpression(pattern: token + #"(T\d+[RH]\d+)Z"#) else { return [:] }
-        var result: [String: Int] = [:]
+        var result: [String: Marker] = [:]
         for index in 0..<document.pageCount {
-            guard let text = document.page(at: index)?.string else { continue }
+            guard let page = document.page(at: index), let text = page.string else { continue }
+            let height = page.bounds(for: .mediaBox).height
             for match in regex.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
                 guard let range = Range(match.range(at: 1), in: text) else { continue }
-                result[String(text[range])] = index
+                let key = String(text[range])
+                // Only the headers' positions are read; finding every row's would cost more.
+                let top = key.contains("H") ? page.selection(for: match.range).map { height - $0.bounds(for: page).maxY } : 0
+                guard let top else { continue }
+                if let found = result[key], found.page == index, found.top <= top { continue }
+                result[key] = Marker(page: index, top: top)
             }
         }
         return result
@@ -234,37 +377,90 @@ enum TableHeaderRepeat {
 extension DocumentExporter {
     /// Splits the prepared page's long tables so every page of one starts with its header, for
     /// the job `configured` describes. Probe prints go to a private folder that is removed on
-    /// every way out. See `TableHeaderRepeat`.
-    func repeatTableHeaders(configured: NSPrintOperation, host: NSWindow) async throws {
+    /// every way out. Returns how many there were. See `TableHeaderRepeat`.
+    @discardableResult
+    func repeatTableHeaders(configured: NSPrintOperation, host: NSWindow) async throws -> Int {
         let token = "t" + ManualLayout.makeToken().lowercased().filter { $0.isLetter || $0.isNumber }
         let marked = try await webView.callAsyncJavaScript(
             TableHeaderRepeat.markScript, arguments: ["token": token], in: nil, contentWorld: ManualLayout.world
-        )
-        guard (marked as? Int ?? 0) > 0 else { return }
+        ) as? Int ?? 0
+        guard marked > 0 else { return 0 }
+
+        let info = configured.printInfo
+        let margins = layout.pageMargins
+        // Measured as it prints: print's rules, such as link addresses, change the row heights.
+        let media = webView.mediaType
+        webView.mediaType = "print"
+        let measured = try await webView.callAsyncJavaScript(
+            TableHeaderRepeat.measureScript,
+            arguments: [
+                "token": token, "printableWidth": Double(layout.printableWidth(paperWidth: info.paperSize.width)),
+                "minScale": HandoutLayout.printLayoutScale, "maxScale": TableHeaderRepeat.maxShrink,
+            ],
+            in: nil, contentWorld: ManualLayout.world
+        ) as? [String: Any]
+        webView.mediaType = media
+
+        var probes = 0
+        if let scale = (measured?["scale"] as? NSNumber)?.doubleValue, let raw = measured?["tables"] as? [[String: Any]] {
+            let tables = raw.compactMap(TableHeaderRepeat.Table.init(script:))
+            if tables.count == marked {
+                let capacity = Double(info.paperSize.height - margins.top - margins.bottom) * scale - TableHeaderRepeat.slack
+                probes = try await splitTables(tables, token: token, scale: scale, capacity: capacity, configured: configured, host: host)
+            }
+        }
+        _ = try await webView.callAsyncJavaScript(TableHeaderRepeat.unmarkScript, arguments: [:], in: nil, contentWorld: ManualLayout.world)
+        return probes
+    }
+
+    /// Probes, plans and applies until no table's plan changes.
+    private func splitTables(
+        _ tables: [TableHeaderRepeat.Table], token: String, scale: Double, capacity: Double,
+        configured: NSPrintOperation, host: NSWindow
+    ) async throws -> Int {
         let files = FileManager.default
         let work = files.temporaryDirectory.appendingPathComponent("marsdawn-tables-\(UUID().uuidString)", isDirectory: true)
         try files.createDirectory(at: work, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         defer { try? files.removeItem(at: work) }
 
-        let info = configured.printInfo
-        let margins = layout.pageMargins
-        let scale = HandoutLayout.printLayoutScale
-        let capacity = Double(info.paperSize.height - margins.top - margins.bottom) * scale - TableHeaderRepeat.slack
-        let layoutWidth = Double(layout.printableWidth(paperWidth: info.paperSize.width)) * scale
-        for probe in 0..<TableHeaderRepeat.maxProbes {
+        var plans = [TableHeaderRepeat.Plan](repeating: .init(), count: tables.count)
+        var starts = [Double?](repeating: nil, count: tables.count)
+        var shaved = [Double](repeating: 0, count: tables.count)
+        var probes = 0
+        while probes < TableHeaderRepeat.maxProbes {
             try Task.checkCancellation()
-            let url = work.appendingPathComponent("probe-\(probe).pdf")
+            let url = work.appendingPathComponent("probe-\(probes).pdf")
             // A probe that can't print leaves the tables as they are; the real print reports it.
             guard await printPass(like: configured, to: url, host: host), let document = PDFDocument(url: url) else { break }
-            let changed = try await webView.callAsyncJavaScript(
-                TableHeaderRepeat.splitScript,
-                arguments: ["token": token, "pages": TableHeaderRepeat.pages(token: token, in: document), "capacity": capacity, "layoutWidth": layoutWidth],
-                in: nil, contentWorld: ManualLayout.world
+            probes += 1
+            let changed = TableHeaderRepeat.replan(
+                tables, markers: TableHeaderRepeat.markers(token: token, in: document), scale: scale,
+                topMargin: Double(configured.printInfo.topMargin), capacity: capacity,
+                plans: &plans, starts: &starts, shaved: &shaved
             )
             try? files.removeItem(at: url)
-            guard changed as? Bool == true else { break }
+            guard changed else { break }
+            _ = try await webView.callAsyncJavaScript(
+                TableHeaderRepeat.applyScript,
+                arguments: ["token": token, "plans": plans.map { ["newPage": $0.newPage, "cuts": $0.cuts] as [String: Any] }],
+                in: nil, contentWorld: ManualLayout.world
+            )
         }
-        _ = try await webView.callAsyncJavaScript(TableHeaderRepeat.unmarkScript, arguments: [:], in: nil, contentWorld: ManualLayout.world)
+        return probes
+    }
+}
+
+extension TableHeaderRepeat.Table {
+    /// One of `TableHeaderRepeat.measureScript`'s tables.
+    init?(script: [String: Any]) {
+        func number(_ key: String) -> Double? { (script[key] as? NSNumber)?.doubleValue }
+        guard let header = number("header"), let rows = script["rows"] as? [NSNumber], let marker = number("marker"),
+              let lead = number("lead"), let gap = number("gap"), let gapBreaks = script["gapBreaks"] as? Bool,
+              let keptWhole = script["keptWhole"] as? Bool, let margin = number("margin") else { return nil }
+        self.init(
+            header: header, rows: rows.map(\.doubleValue), marker: marker, lead: lead, gap: gap,
+            gapBreaks: gapBreaks, keptWhole: keptWhole, margin: margin
+        )
     }
 }
 #endif

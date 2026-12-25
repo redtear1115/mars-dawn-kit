@@ -281,6 +281,20 @@ Lines: minX minY maxX maxY | text, whole points from the page's bottom left, sor
 52 359 61 368 | 42
 52 341 61 350 | 43
 52 322 62 331 | 44
+52 303 61 312 | 45
+52 284 62 293 | 46
+52 265 61 274 | 47
+52 246 62 255 | 48
+52 227 62 236 | 49
+52 208 61 217 | 50
+52 190 60 199 | 51
+52 171 61 180 | 52
+52 152 61 161 | 53
+52 133 61 142 | 54
+52 114 61 123 | 55
+52 95 61 104 | 56
+52 76 61 85 | 57
+52 57 61 66 | 58
 52 776 63 785 | Idx
 112 776 132 785 | Value
 77 756 102 765 | row021
@@ -307,63 +321,49 @@ Lines: minX minY maxX maxY | text, whole points from the page's bottom left, sor
 77 359 103 368 | row042
 77 341 103 350 | row043
 77 322 103 331 | row044
+77 303 103 312 | row045
+77 284 103 293 | row046
+77 265 103 274 | row047
+77 246 103 255 | row048
+77 227 103 236 | row049
+77 208 103 217 | row050
+77 190 102 199 | row051
+77 171 103 180 | row052
+77 152 103 161 | row053
+77 133 103 142 | row054
+77 114 103 123 | row055
+77 95 103 104 | row056
+77 76 102 85 | row057
+77 57 103 66 | row058
 
 --- Page 5 ---
-310 235 315 246 | 2
-256 289 288 300 | 2 b=
-275 289 297 300 | 2 c2
-52 756 61 765 | 45
-52 737 62 746 | 46
-52 719 61 728 | 47
-52 700 62 709 | 48
-52 681 62 690 | 49
-52 662 61 671 | 50
-52 643 60 652 | 51
-52 624 61 633 | 52
-52 605 61 614 | 53
-52 586 61 595 | 54
-52 568 61 577 | 55
-52 549 61 558 | 56
-52 530 61 539 | 57
-52 511 61 519 | 58
-52 492 61 501 | 59
-52 473 61 482 | 60
-58 350 142 359 | Done task TASKDONE31
+310 500 315 511 | 2
+256 553 288 565 | 2 b=
+275 553 297 565 | 2 c2
+52 756 61 765 | 59
+52 737 61 746 | 60
+58 615 142 624 | Done task TASKDONE31
 52 776 63 785 | Idx
-45 134 201 143 | Last paragraph marker BLOCKSENDMARK99.
-54 430 170 438 | Level one quote QUOTE1MARK27.
-72 390 196 399 | Level three quote QUOTE3MARK29.
-63 410 181 419 | Level two quote QUOTE2MARK28.
-300 289 426 298 | MATHINLINEAFTER36 in a sentence.
-69 323 208 332 | Nested done task TASKNESTEDDONE33
-69 338 187 347 | Nested open task TASKNESTED32
-58 309 143 318 | Open task TASKOPEN34
-45 213 220 222 | Paragraph after block math MATHBLOCKAFTER38.
-45 154 196 163 | Paragraph after horizontal rule HRAFTER40.
-45 269 230 278 | Paragraph before block math MATHBLOCKBEFORE37.
-45 194 207 203 | Paragraph before horizontal rule HRBEFORE39.
-45 289 249 298 | Paragraph before inline math MATHINLINEBEFORE35. Inline
-45 450 235 458 | Paragraph before nested block quotes QUOTEHEAD26.
-45 370 188 379 | Paragraph before task lists TASKHEAD30.
+45 399 201 407 | Last paragraph marker BLOCKSENDMARK99.
+54 694 170 703 | Level one quote QUOTE1MARK27.
+72 654 196 663 | Level three quote QUOTE3MARK29.
+63 674 181 683 | Level two quote QUOTE2MARK28.
+300 554 426 563 | MATHINLINEAFTER36 in a sentence.
+69 588 208 597 | Nested done task TASKNESTEDDONE33
+69 602 187 611 | Nested open task TASKNESTED32
+58 574 143 583 | Open task TASKOPEN34
+45 478 220 487 | Paragraph after block math MATHBLOCKAFTER38.
+45 418 196 427 | Paragraph after horizontal rule HRAFTER40.
+45 534 230 543 | Paragraph before block math MATHBLOCKBEFORE37.
+45 458 207 467 | Paragraph before horizontal rule HRBEFORE39.
+45 554 249 563 | Paragraph before inline math MATHINLINEBEFORE35. Inline
+45 714 235 723 | Paragraph before nested block quotes QUOTEHEAD26.
+45 635 188 644 | Paragraph before task lists TASKHEAD30.
 112 776 132 785 | Value
-251 289 269 299 | a +
-279 242 292 253 | i=
-266 232 276 239 | i=1
-296 248 329 259 | n(n + 1)
-77 756 103 765 | row045
-77 737 103 746 | row046
-77 719 103 728 | row047
-77 700 103 709 | row048
-77 681 103 690 | row049
-77 662 103 671 | row050
-77 643 102 652 | row051
-77 624 103 633 | row052
-77 605 103 614 | row053
-77 586 103 595 | row054
-77 568 103 577 | row055
-77 549 103 558 | row056
-77 530 102 539 | row057
-77 511 103 519 | row058
-77 492 103 501 | row059
-77 473 167 482 | row060 LONGTBLLAST99
-265 237 274 260 | ∑n
+251 553 269 563 | a +
+279 506 292 517 | i=
+266 496 276 504 | i=1
+296 512 329 523 | n(n + 1)
+77 756 103 765 | row059
+77 737 167 746 | row060 LONGTBLLAST99
+265 501 274 525 | ∑n
