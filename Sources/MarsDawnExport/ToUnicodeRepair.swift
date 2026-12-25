@@ -10,7 +10,8 @@ import PDFKit
 /// from the font, and for a shared glyph it writes the radical into the font's ToUnicode CMap.
 /// Copying, searching or reading the PDF then gets the radical. This rewrites those CMap
 /// destinations to their unified ideographs (UCD EquivalentUnifiedIdeograph), except for a
-/// radical the document itself contains, where the shared glyph really is ambiguous.
+/// radical the document itself contains, where the shared glyph really is ambiguous (unless the
+/// export drew that radical in a font of its own, `Isolated`, mars-dawn-kit#315).
 ///
 /// It touches nothing else. The new CMaps are appended as a PDF incremental update, so the
 /// original bytes stay an exact prefix of the file. Anything it doesn't fully understand (an
@@ -42,11 +43,18 @@ enum ToUnicodeRepair {
         var text: String
     }
 
+    /// Radicals the page drew in `fonts`, which draw nothing else of the document
+    /// (`RadicalIsolation`): only those fonts keep them, every other font is repaired.
+    struct Isolated: Equatable {
+        var fonts: Set<String>
+        var radicals: Set<UInt32>
+    }
+
     /// Repairs the PDF at `url` in place (atomically). Never leaves a broken or partial file.
     @discardableResult
-    static func repairFile(at url: URL, source: String, generated: GeneratedText? = nil) -> Outcome {
+    static func repairFile(at url: URL, source: String, generated: GeneratedText? = nil, isolated: Isolated? = nil) -> Outcome {
         guard let data = try? Data(contentsOf: url) else { return .unchanged("unreadable") }
-        let (repaired, outcome) = repair(data, source: source, generated: generated)
+        let (repaired, outcome) = repair(data, source: source, generated: generated, isolated: isolated)
         guard case .repaired = outcome else { return outcome }
         do {
             try repaired.write(to: url, options: .atomic)
@@ -58,7 +66,7 @@ enum ToUnicodeRepair {
     }
 
     /// The repaired PDF, or `pdf` itself with the reason it was left alone.
-    static func repair(_ pdf: Data, source: String, generated: GeneratedText? = nil) -> (Data, Outcome) {
+    static func repair(_ pdf: Data, source: String, generated: GeneratedText? = nil, isolated: Isolated? = nil) -> (Data, Outcome) {
         func leave(_ reason: String) -> (Data, Outcome) {
             if reason != "no radical destinations" { log.info("ToUnicode left as is: \(reason, privacy: .public)") }
             return (pdf, .unchanged(reason))
@@ -73,7 +81,7 @@ enum ToUnicodeRepair {
 
         let keep = radicals(in: source)
         let generatedKeep = generated.map { radicals(in: $0.text) }
-        let fontNames = generated == nil ? [:] : baseFontNames(forToUnicodeIn: bytes)
+        let fontNames = generated == nil && isolated == nil ? [:] : baseFontNames(forToUnicodeIn: bytes)
         var rewritten: [(number: Int, generation: Int, text: String)] = []
         var changedMappings = 0
         for (number, generation) in toUnicodeReferences(bytes) {
@@ -84,6 +92,8 @@ enum ToUnicodeRepair {
             var cmapKeep = keep
             if let generated, let generatedKeep, let name = fontNames[number], generated.fonts.contains(name) {
                 cmapKeep = generatedKeep
+            } else if let isolated, !(fontNames[number].map(isolated.fonts.contains) ?? false) {
+                cmapKeep.subtract(isolated.radicals)
             }
             guard let (text, changes) = rewriteCMap(stream, keeping: cmapKeep) else {
                 return leave("CMap object \(number) has syntax this doesn't handle")

@@ -478,7 +478,7 @@ extension DocumentExporter {
         // radicals (if any) are kept like the document's own; the footer has its own fonts.
         let source = header.titleIsDisplayName ? markdown + "\n" + (header.title ?? "") : markdown
         let generated = ToUnicodeRepair.GeneratedText(fonts: footers.fontNames, text: footers.allText)
-        let outcome = ToUnicodeRepair.repairFile(at: finalURL, source: source, generated: generated)
+        let outcome = ToUnicodeRepair.repairFile(at: finalURL, source: source, generated: generated, isolated: isolatedRadicals)
         hooks.handoutReport?(HandoutReport(
             token: token, header: header, repair: outcome, footerFonts: footers.fontNames, footerText: footers.allText,
             footerName: footers.name, footerDate: footers.date, repairSource: source, tables: tables
