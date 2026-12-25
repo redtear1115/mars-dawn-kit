@@ -3,8 +3,11 @@
 DerivedData/
 .DS_Store
 
-# Agent worktrees and session scratch
-.claude/
+# Agent worktrees and session scratch. Only the shared verify skill is committed.
+.claude/*
+!.claude/skills/
+.claude/skills/*
+!.claude/skills/verify/
 
 # Output of the README export example (marsdawn export examples/sample.md)
 examples/*.pdf

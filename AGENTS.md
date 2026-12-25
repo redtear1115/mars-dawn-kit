@@ -73,6 +73,7 @@ With `--json`, failures are usually `{"ok": false, "error": …, "message": …}
 
 - [README.md](README.md) — full CLI and package docs
 - [skill/SKILL.md](skill/SKILL.md) — installable agent skill
+- [.claude/skills/verify/SKILL.md](.claude/skills/verify/SKILL.md) — how to verify a change to this repo; [SECURITY.md](SECURITY.md) has the development security checklist
 - [CONTRIBUTING.md](CONTRIBUTING.md) / [RELEASING.md](RELEASING.md) — contributing and cutting a release
 - Site: https://marsdawn.southern-light.dev/
 
