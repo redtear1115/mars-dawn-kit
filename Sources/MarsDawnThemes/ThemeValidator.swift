@@ -172,8 +172,7 @@ package enum ThemeValidator {
 
     private static func checkLocalized(_ text: LocalizedText, field: String, limit: Int, into issues: inout [ThemeIssue]) -> LocalizedText {
         var normalized: [String: String] = [:]
-        for key in text.strings.keys.sorted() {
-            let value = text.strings[key]!
+        for (key, value) in text.strings.sorted(by: { $0.key < $1.key }) {
             let path = "\(field).\(ThemeMessageText.quote(key))"
             if !ThemeGrammar.isLocaleKey(key) {
                 issues.append(.init(rule: "locale.key", path: path,
@@ -301,19 +300,25 @@ package enum ThemeValidator {
             let a: String, b: String, dark: Bool
             init(_ x: String, _ y: String, dark: Bool) { (a, b) = x < y ? (x, y) : (y, x); self.dark = dark }
         }
-        struct Group { var pairs: [ResolvedPair]; var needed: Double; var ratio: Double }
+        struct Group {
+            var pairs: [ResolvedPair]; var needed: Double; var ratio: Double
+            mutating func add(_ pair: ResolvedPair) {
+                pairs.append(pair)
+                needed = max(needed, pair.threshold)
+            }
+        }
         var order: [Key] = []
         var groups: [Key: Group] = [:]
         for (palette, isDark) in [(light, false), (dark, true)] {
             for pair in table.pairs(style: style, palette: palette, dark: isDark) {
                 let key = Key(pair.foreground, pair.background, dark: isDark)
-                if groups[key] == nil {
-                    order.append(key)
-                    groups[key] = Group(pairs: [], needed: 0, ratio: pair.ratio)
-                }
-                groups[key]!.pairs.append(pair)
-                groups[key]!.needed = max(groups[key]!.needed, pair.threshold)
+                if groups[key] == nil { order.append(key) }
+                groups[key, default: Group(pairs: [], needed: 0, ratio: pair.ratio)].add(pair)
             }
+        }
+        func recorded(_ key: Key) -> Group {
+            guard let group = groups[key] else { preconditionFailure("Every ordered contrast key has a group") }
+            return group
         }
         func mode(_ dark: Bool) -> String { dark ? "dark" : "light" }
         func pairIssue(_ rule: String, _ group: Group, _ pair: ResolvedPair) -> ThemeIssue {
@@ -330,7 +335,7 @@ package enum ThemeValidator {
 
         // 1. Baseline.
         for key in order {
-            let group = groups[key]!
+            let group = recorded(key)
             guard group.ratio < group.needed, let pair = group.pairs.first(where: \.baseline) else { continue }
             issues.append(pairIssue("contrast.baseline", group, pair))
             reported[key] = group.needed
@@ -357,7 +362,7 @@ package enum ThemeValidator {
         }
         // 3. Every other composed pair.
         for key in order {
-            let group = groups[key]!
+            let group = recorded(key)
             guard group.ratio < group.needed else { continue }
             if let covered = reported[key], covered >= group.needed { continue }
             let strictest = group.pairs.filter { $0.threshold == group.needed }

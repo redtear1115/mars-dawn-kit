@@ -324,8 +324,8 @@ enum HandoutLayout {
 
         static func line(_ text: String, natural: Bool, font: CTFont) -> CTLine {
             var direction = natural ? CTWritingDirection.natural : CTWritingDirection.leftToRight
-            let style = withUnsafeBytes(of: &direction) { bytes in
-                var setting = CTParagraphStyleSetting(spec: .baseWritingDirection, valueSize: bytes.count, value: bytes.baseAddress!)
+            let style = withUnsafePointer(to: &direction) { value in
+                var setting = CTParagraphStyleSetting(spec: .baseWritingDirection, valueSize: MemoryLayout<CTWritingDirection>.size, value: value)
                 return CTParagraphStyleCreate(&setting, 1)
             }
             let attributes: [NSAttributedString.Key: Any] = [

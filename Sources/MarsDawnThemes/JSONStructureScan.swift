@@ -160,11 +160,11 @@ package enum JSONStructureScan {
         }
 
         try beginValue()
-        while !stack.isEmpty {
+        while let frame = stack.last {
             skipWhitespace()
             guard index < bytes.count else { throw .malformed }
             let byte = bytes[index]
-            switch stack.last! {
+            switch frame {
             case .object(var keys, let path, let pending):
                 if pending == nil {
                     if byte == UInt8(ascii: "}") {

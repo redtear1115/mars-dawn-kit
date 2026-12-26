@@ -147,7 +147,7 @@ extension DocumentExporter {
 
     /// Prints the prepared page as `configured` would, but to `url` and never with a panel.
     func printPass(like configured: NSPrintOperation, to url: URL, host: NSWindow) async -> Bool {
-        let info = configured.printInfo.copy() as! NSPrintInfo
+        guard let info = configured.printInfo.copy() as? NSPrintInfo else { preconditionFailure("A copy of an NSPrintInfo is an NSPrintInfo") }
         info.jobDisposition = .save
         info.dictionary()[NSPrintInfo.AttributeKey.jobSavingURL] = url
         let operation = printOperation(printInfo: info)

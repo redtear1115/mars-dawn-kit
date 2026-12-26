@@ -552,7 +552,7 @@ public final class DocumentExporter: NSObject, WKNavigationDelegate {
 
     /// A print operation for the prepared page. Keep the exporter alive until it has run.
     public func printOperation(printInfo: NSPrintInfo) -> NSPrintOperation {
-        let info = printInfo.copy() as! NSPrintInfo
+        guard let info = printInfo.copy() as? NSPrintInfo else { preconditionFailure("A copy of an NSPrintInfo is an NSPrintInfo") }
         info.horizontalPagination = .fit
         info.verticalPagination = .automatic
         info.isHorizontallyCentered = false

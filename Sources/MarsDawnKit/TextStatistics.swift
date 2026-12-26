@@ -122,10 +122,10 @@ public struct TextStatistics: Sendable, Equatable {
     // MARK: - Counting
 
     private static func countLines(in text: String) -> Int {
-        guard !text.isEmpty else { return 0 }
+        guard let last = text.last else { return 0 }
         var newlineCount = 0
         for character in text where character.isNewline { newlineCount += 1 }
-        return text.last!.isNewline ? newlineCount : newlineCount + 1
+        return last.isNewline ? newlineCount : newlineCount + 1
     }
 
     private static func readingMinutes(nonCJKWords: Int, cjkWords: Int) -> Int {

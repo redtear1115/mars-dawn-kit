@@ -112,7 +112,8 @@ public enum DataDocumentPreview {
         if let darkTheme {
             components.queryItems?.append(URLQueryItem(name: "darkTheme", value: darkTheme.id))
         }
-        return components.url!
+        guard let url = components.url else { preconditionFailure("The data page URL is built from constants and query items") }
+        return url
     }
 
     /// JavaScript that switches the page to another light/dark theme pair (no dark theme: the

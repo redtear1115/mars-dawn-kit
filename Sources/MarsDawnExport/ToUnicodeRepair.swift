@@ -252,7 +252,7 @@ enum ToUnicodeRepair {
                 let hex = String(text[text.index(after: i)..<close]).filter { !$0.isWhitespace }
                 guard hex.allSatisfy(\.isHexDigit) else { return nil }
                 let token = CMapToken.hex(hex, digits: hex.count)
-                if array != nil { array!.append(token) } else { tokens.append(token) }
+                if array == nil { tokens.append(token) } else { array?.append(token) }
                 i = text.index(after: close)
             } else if c == "[" {
                 guard array == nil else { return nil }

@@ -313,7 +313,10 @@ public final class HTMLDocumentSchemeHandler: NSObject, WKURLSchemeHandler {
         session = Session(loadID: loadID, token: token, reader: reader, ancestors: ancestors, document: document,
                           policy: policy)
         let path = String(repeating: Self.placeholderSegment + "/", count: ancestors.count) + Self.pageName
-        return URL(string: "\(Self.scheme)://\(token)/\(path)")!
+        guard let url = URL(string: "\(Self.scheme)://\(token)/\(path)") else {
+            preconditionFailure("A URL of the fixed scheme, a hex token and fixed path segments must parse")
+        }
+        return url
     }
 
     /// 32 lowercase hex characters from the system's secure random generator.
