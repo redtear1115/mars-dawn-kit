@@ -111,7 +111,10 @@ enum ManualLayout {
     static func makeToken() -> String {
         let alphabet = Array("ABCDEFGHJKMNPQRSTUVWXY")
         var generator = SystemRandomNumberGenerator()
-        return "M" + String((0..<14).map { _ in alphabet.randomElement(using: &generator)! })
+        return "M" + String((0..<14).map { _ in
+            guard let letter = alphabet.randomElement(using: &generator) else { preconditionFailure("The token alphabet is not empty") }
+            return letter
+        })
     }
 
     static func className(_ token: String, _ name: String) -> String { "\(token.lowercased())-\(name)" }

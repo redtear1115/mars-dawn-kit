@@ -259,11 +259,8 @@ private struct OrderedRules {
     /// selector as one string (which would only prefix its first part).
     mutating func add(_ selector: String, _ property: String, _ value: String) {
         for part in selector.split(separator: ",").map({ $0.trimmingCharacters(in: .whitespaces) }) {
-            if declarations[part] == nil {
-                order.append(part)
-                declarations[part] = []
-            }
-            declarations[part]!.append(.init(property: property, value: value))
+            if declarations[part] == nil { order.append(part) }
+            declarations[part, default: []].append(.init(property: property, value: value))
         }
     }
 
@@ -288,7 +285,8 @@ private struct OrderedRules {
     func render(scopedTo id: String) -> String {
         order.map { selector in
             let scoped = "[data-theme=\"\(id)\"] \(selector)"
-            let body = declarations[selector]!.map { "\($0.property): \($0.value);" }.joined(separator: " ")
+            guard let rules = declarations[selector] else { preconditionFailure("`add` records declarations for every ordered selector") }
+            let body = rules.map { "\($0.property): \($0.value);" }.joined(separator: " ")
             return "\(scoped) { \(body) }\n"
         }.joined()
     }

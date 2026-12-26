@@ -7,7 +7,12 @@ import WebKit
 /// Content-Security-Policy.
 public final class PreviewSchemeHandler: NSObject, WKURLSchemeHandler {
     public nonisolated static let scheme = "marsdawn-app"
-    public nonisolated static let pageURL = URL(string: "\(scheme)://preview/index.html")!
+    public nonisolated static let pageURL: URL = {
+        guard let url = URL(string: "\(scheme)://preview/index.html") else {
+            preconditionFailure("The preview page URL is built from constants and must parse")
+        }
+        return url
+    }()
     /// Generated from the registry's themes rather than read from the bundle.
     nonisolated static let themesStylesheetName = "themes.css"
 
@@ -57,19 +62,19 @@ public final class PreviewSchemeHandler: NSObject, WKURLSchemeHandler {
     /// The page URL with the initial theme applied before first paint. Remote (https) images
     /// are blocked by the page's CSP unless `allowRemoteImages` is set.
     public nonisolated static func pageURL(theme: PreviewTheme, allowRemoteImages: Bool = false) -> URL {
-        var components = URLComponents(url: pageURL, resolvingAgainstBaseURL: false)!
+        var components = pageURLComponents()
         components.queryItems = [URLQueryItem(name: "theme", value: theme.id)]
         if allowRemoteImages {
             components.queryItems?.append(URLQueryItem(name: remoteImagesQueryItem, value: "1"))
         }
-        return components.url!
+        return pageURL(from: components)
     }
 
     /// The page URL with separate light and dark themes applied before first paint (S2).
     /// `theme-boot.js` picks between them by `prefers-color-scheme`. Remote (https) images
     /// are blocked by the page's CSP unless `allowRemoteImages` is set.
     public nonisolated static func pageURL(lightTheme: PreviewTheme, darkTheme: PreviewTheme, allowRemoteImages: Bool = false) -> URL {
-        var components = URLComponents(url: pageURL, resolvingAgainstBaseURL: false)!
+        var components = pageURLComponents()
         components.queryItems = [
             URLQueryItem(name: "theme", value: lightTheme.id),
             URLQueryItem(name: "darkTheme", value: darkTheme.id),
@@ -77,7 +82,21 @@ public final class PreviewSchemeHandler: NSObject, WKURLSchemeHandler {
         if allowRemoteImages {
             components.queryItems?.append(URLQueryItem(name: remoteImagesQueryItem, value: "1"))
         }
-        return components.url!
+        return pageURL(from: components)
+    }
+
+    private nonisolated static func pageURLComponents() -> URLComponents {
+        guard let components = URLComponents(url: pageURL, resolvingAgainstBaseURL: false) else {
+            preconditionFailure("The preview page URL must split into components")
+        }
+        return components
+    }
+
+    private nonisolated static func pageURL(from components: URLComponents) -> URL {
+        guard let url = components.url else {
+            preconditionFailure("The preview page URL with only query items added must still form a URL")
+        }
+        return url
     }
 
     /// index.html with its CSP completed for the requested remote-image policy.
@@ -190,7 +209,7 @@ public final class PreviewSchemeHandler: NSObject, WKURLSchemeHandler {
             urlSchemeTask.didFailWithError(URLError(.fileDoesNotExist))
             return
         }
-        let response = HTTPURLResponse(
+        guard let response = HTTPURLResponse(
             url: requestURL,
             statusCode: 200,
             httpVersion: "HTTP/1.1",
@@ -201,7 +220,9 @@ public final class PreviewSchemeHandler: NSObject, WKURLSchemeHandler {
                 // another one from the bytes.
                 "X-Content-Type-Options": "nosniff",
             ]
-        )!
+        ) else {
+            preconditionFailure("A 200 response for the page's own request URL must be constructible")
+        }
         urlSchemeTask.didReceive(response)
         urlSchemeTask.didReceive(data)
         urlSchemeTask.didFinish()
@@ -311,8 +332,7 @@ public enum PreviewWebView {
             },
             "currentLine": currentLine.map { $0 as Any } ?? NSNull(),
         ]
-        let data = try! JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
-        return "window.MarsDawn?.setChangeMarks?.(\(String(decoding: data, as: UTF8.self)));"
+        return "window.MarsDawn?.setChangeMarks?.(\(encodedJSON(payload, options: [.sortedKeys])));"
     }
 
     // MARK: Viewer folding (mars-dawn#300)
@@ -451,8 +471,7 @@ public enum PreviewWebView {
         if let downloadButtonLabel, !downloadButtonLabel.isEmpty {
             state["downloadButtonLabel"] = downloadButtonLabel
         }
-        let data = try! JSONSerialization.data(withJSONObject: state, options: [.sortedKeys])
-        return "window.MarsDawn && MarsDawn.setRemoteImageState(\(String(decoding: data, as: UTF8.self)));"
+        return "window.MarsDawn && MarsDawn.setRemoteImageState(\(encodedJSON(state, options: [.sortedKeys])));"
     }
 
     /// Tells the page whether local images are blocked by missing folder access, with UI labels,
@@ -464,13 +483,21 @@ public enum PreviewWebView {
             "missingLabel": missingLabel,
             "blockedLabel": blockedLabel,
         ]
-        let data = try! JSONSerialization.data(withJSONObject: state, options: [.sortedKeys])
-        return "window.MarsDawn && MarsDawn.setAssetState(\(String(decoding: data, as: UTF8.self)));"
+        return "window.MarsDawn && MarsDawn.setAssetState(\(encodedJSON(state, options: [.sortedKeys])));"
     }
 
     nonisolated static func jsonStringLiteral(_ string: String) -> String {
-        let data = try! JSONSerialization.data(withJSONObject: string, options: [.fragmentsAllowed])
+        encodedJSON(string, options: [.fragmentsAllowed])
+    }
+}
+
+/// JSON text of `object`, which must be a value the kit built from JSON types only.
+func encodedJSON(_ object: Any, options: JSONSerialization.WritingOptions) -> String {
+    do {
+        let data = try JSONSerialization.data(withJSONObject: object, options: options)
         return String(decoding: data, as: UTF8.self)
+    } catch {
+        preconditionFailure("The kit's own JSON values must serialize: \(error)")
     }
 }
 
@@ -516,8 +543,7 @@ public enum PreviewContentRules {
                 ["trigger": ["url-filter": filter, "resource-type": ["image"]], "action": ["type": "ignore-previous-rules"]]
             }
         }
-        let data = try! JSONSerialization.data(withJSONObject: rules, options: [.sortedKeys])
-        return String(decoding: data, as: UTF8.self)
+        return encodedJSON(rules, options: [.sortedKeys])
     }
 
     private static var compiled: [Bool: Task<WKContentRuleList, any Error>] = [:]

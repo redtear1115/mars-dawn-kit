@@ -192,7 +192,10 @@ public enum MarkdownParsing {
             done.signal()
         }
         done.wait()
-        return result.withLock { $0.take() }!
+        guard let value = result.withLock({ $0.take() }) else {
+            preconditionFailure("The parse worker stores its result before signalling")
+        }
+        return value
     }
 
     static func withDocument<T: Sendable>(

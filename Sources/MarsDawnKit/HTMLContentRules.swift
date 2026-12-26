@@ -56,8 +56,7 @@ public enum HTMLContentRules {
             rules += [["trigger": ["url-filter": "^https:", "resource-type": runningResourceTypes],
                        "action": ["type": "ignore-previous-rules"]]]
         }
-        let data = try! JSONSerialization.data(withJSONObject: rules, options: [.sortedKeys])
-        return String(decoding: data, as: UTF8.self)
+        return encodedJSON(rules, options: [.sortedKeys])
     }
 
     private static var compiled: [HTMLContentPolicy: Task<WKContentRuleList, any Error>] = [:]

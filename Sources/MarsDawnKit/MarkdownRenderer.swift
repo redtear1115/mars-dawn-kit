@@ -1171,7 +1171,10 @@ extension MarkdownRenderer {
         for index in slugs.indices where slugs[index].isEmpty {
             give(index, nextFree("section", from: 0))
         }
-        return ids.map { $0! }
+        return ids.map { id in
+            guard let id else { preconditionFailure("Every heading is given an ID by one of the passes above") }
+            return id
+        }
     }
 }
 

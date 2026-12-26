@@ -40,10 +40,16 @@ func neutralizingLinkTags(_ html: String) -> String {
 }
 
 // Tag names end at tab, line feed, form feed, carriage return (normalised to a line feed), space, '/' or '>'.
-private let neutralizedTagPattern = try! NSRegularExpression(
-    pattern: #"<(/?)("# + neutralizedRawHTMLTags.joined(separator: "|") + #")(?=[\t\n\f\r />])"#,
-    options: [.caseInsensitive]
-)
+private let neutralizedTagPattern: NSRegularExpression = {
+    do {
+        return try NSRegularExpression(
+            pattern: #"<(/?)("# + neutralizedRawHTMLTags.joined(separator: "|") + #")(?=[\t\n\f\r />])"#,
+            options: [.caseInsensitive]
+        )
+    } catch {
+        preconditionFailure("The neutralized-tag pattern is built from constants and must compile: \(error)")
+    }
+}()
 
 // MARK: HTML documents
 

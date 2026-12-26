@@ -110,7 +110,8 @@ public enum HTMLDocumentText {
         scalars.reserveCapacity(bytes.count)
         for byte in bytes {
             let value = (0x80...0x9F).contains(byte) ? windows1252High[Int(byte) - 0x80] : UInt32(byte)
-            scalars.append(Unicode.Scalar(value)!)
+            guard let scalar = Unicode.Scalar(value) else { preconditionFailure("No windows-1252 mapping is a surrogate or out of range") }
+            scalars.append(scalar)
         }
         return String(scalars)
     }

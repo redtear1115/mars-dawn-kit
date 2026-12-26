@@ -807,7 +807,8 @@ private struct Engine {
         guard !range.isEmpty else { return false }
         steps += range.count
         return s.withUnsafeBufferPointer { buffer in
-            memchr(buffer.baseAddress! + range.lowerBound, Int32(byte), range.count) != nil
+            guard let base = buffer.baseAddress else { preconditionFailure("A non-empty range implies a non-empty buffer") }
+            return memchr(base + range.lowerBound, Int32(byte), range.count) != nil
         }
     }
 

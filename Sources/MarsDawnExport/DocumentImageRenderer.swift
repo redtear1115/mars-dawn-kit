@@ -148,7 +148,7 @@ package enum DocumentImageRenderer {
     }
 
     private static func slice(_ top: Int, _ bottom: Int, _ blocks: ArraySlice<Block>) -> Slice {
-        Slice(top: top, bottom: bottom, firstLine: blocks.first!.firstLine, lastLine: blocks.last!.lastLine, oversized: false)
+        Slice(top: top, bottom: bottom, firstLine: blocks[blocks.startIndex].firstLine, lastLine: blocks[blocks.endIndex - 1].lastLine, oversized: false)
     }
 
     /// The source lines of the section under the first heading whose title is `title`: from the

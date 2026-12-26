@@ -80,7 +80,7 @@ package enum ThemeGrammar {
         guard let language = parts.first, (2...3).contains(language.count), language.allSatisfy(isLowerLetter) else { return false }
         var rest = parts.dropFirst()
         if let script = rest.first, script.count == 4 {
-            guard isUpperLetter(script.first!), script.dropFirst().allSatisfy(isLowerLetter) else { return false }
+            guard isUpperLetter(script[script.startIndex]), script.dropFirst().allSatisfy(isLowerLetter) else { return false }
             rest = rest.dropFirst()
         }
         if let region = rest.first {

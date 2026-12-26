@@ -1529,7 +1529,8 @@ enum OutputFile {
         var written = 0
         let ok = data.withUnsafeBytes { raw -> Bool in
             while written < raw.count {
-                let count = Darwin.write(fd, raw.baseAddress! + written, raw.count - written)
+                guard let base = raw.baseAddress else { preconditionFailure("A buffer with bytes left to write has a base address") }
+                let count = Darwin.write(fd, base + written, raw.count - written)
                 if count < 0 {
                     if errno == EINTR { continue }
                     return false
