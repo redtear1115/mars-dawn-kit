@@ -45,6 +45,15 @@ body {
 
 .markdown-body > :first-child { margin-top: 0; }
 
+/* Japanese kinsoku (#315 R4). In every language WebKit's default already keeps 。、，」』） off the
+   start of a line and 「（ off its end; in Japanese it still starts a line with a small kana or ー,
+   and `strict` stops that. Only for a page the renderer marked Japanese: any value but `auto`
+   also lets WebKit break after a `/` (URLs, paths), so other documents are left alone. On `body`,
+   so the handbook's cover and contents and the handout's header, which sit beside the content
+   and carry no `lang`, follow it too. Code keeps the default: it is shown as written. */
+body:has(> .markdown-body:lang(ja)) { line-break: strict; }
+body:has(> .markdown-body:lang(ja)) :is(pre, code) { line-break: auto; }
+
 h1, h2, h3, h4, h5, h6 {
   margin: 1.6em 0 0.6em;
   color: var(--heading);
