@@ -310,7 +310,7 @@ enum TableHeaderRepeat {
                 lines.push({ top: middle - half, bottom: middle + half });
               }
             }
-            blocks.set(block, lines);
+            if (lines.length) blocks.set(block, lines);
           }
           if (whole || !walker.firstChild()) {
             node = walker.nextSibling();

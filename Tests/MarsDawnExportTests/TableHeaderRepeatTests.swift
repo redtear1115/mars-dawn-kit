@@ -363,6 +363,41 @@ struct TableHeaderRepeatTests {
         #expect(fragments == ["auto", "auto"], "\(fragments ?? [])")
     }
 
+    /// Text between two tables that the page gives no box.
+    enum Boxless: String, CaseIterable, CustomTestStringConvertible {
+        /// Inline math, whose MathML source KaTeX hides.
+        case math
+        case displayNone
+        /// A collapsed block's content, with `details` as written.
+        case closedDetails
+
+        var testDescription: String { rawValue }
+
+        var markdown: String {
+            switch self {
+            case .math: "Energy is $E=mc^2$ here."
+            case .displayNone: "Shown <span style=\"display:none\">hidden words</span> text."
+            case .closedDetails: "<details>\n<summary>Summary</summary>\n\nFolded words.\n\n</details>"
+            }
+        }
+    }
+
+    @Test(arguments: Boxless.allCases)
+    func textWithoutABoxBetweenTablesDoesNotFailTheExport(between: Boxless) async throws {
+        let markdown = Self.table("A", rows: 1) + "\n\n" + between.markdown + "\n\n" + Self.table("B", rows: 1) + "\n"
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("table-headers-\(UUID().uuidString).pdf")
+        defer { try? FileManager.default.removeItem(at: url) }
+        _ = try await DocumentExporter.exportPDF(
+            markdown: markdown, to: url, theme: .dawn, baseDirectory: nil, allowRemoteImages: false,
+            details: .asWritten
+        )
+        let document = try #require(PDFDocument(url: url))
+        let text = (0..<document.pageCount).map { document.page(at: $0)?.string ?? "" }.joined(separator: "\n")
+        for part in ["AKEY", "A01", "BKEY", "B01"] {
+            #expect(text.contains(part), "\(between): \(part) is in the PDF")
+        }
+    }
+
     static func rowsByPage(_ document: PDFDocument) -> [[String]] {
         (0..<document.pageCount).map { index in
             (document.page(at: index)?.string ?? "").matches(of: #/Q[0-9]{3}/#).map { String($0.output) }
