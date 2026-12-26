@@ -14,11 +14,17 @@ from two sources, each the one that knows:
 - where on its page each table starts: a probe print with invisible markers, read back from
   the PDF.
 
-All tables are planned from one probe; a table below one that changed is planned from where the
-change should leave it, and the next probe corrects it. A fragment that still runs over lowers
-that table's page height to just under the fragment's. A split table is not kept whole
+All tables are planned from one probe. A table below one that changed is planned from where the
+change should leave it: the DOM gives every line and uncuttable box up to the next table (a
+block's first and last lines kept together as its `orphans` and `widows` ask), and they are laid
+onto pages one by one. The next probe corrects what that misses. A fragment that still runs over
+lowers that table's page height to just under the fragment's. A split table is not kept whole
 (`break-inside: auto`): WebKit would move a fragment that runs a little over to a new page, and
 the probe could no longer see where it had been planned to start.
+
+The markers take no room and their text runs leftwards (`direction: rtl`). Running rightwards,
+the marker in a row's last cell stuck out past the page, the probe was laid out wider than the
+print, and its breaks could leave a blank page in the real one.
 
 Why this replaced the first version, which planned from screen heights and changed one break per
 probe: print-only rules (a link's address) made rows taller than measured (blank pages), one
@@ -26,9 +32,17 @@ change at a time left fragments of one row behind, a wide page shrinks up to 2x 
 assumed 1.25x (a third of each page empty), and the 40-probe limit ran out on many tables
 (headers silently missing, export 50 times slower).
 
-Cost: 2 to 7 probe prints in the documents tried, each printing the whole document; the number
-does not grow with the number of tables. 45 tables (91 pages) export in about 3.7 s on an M4 Pro
-Mac against 0.7 s without repeated headers. A page may hold a row fewer than it could.
+Cost: each probe prints the whole document. Measured on a Mac mini (macOS 27):
+
+- 54 exports (9 documents of 10 to 90 tables, 3 layouts, A4 and Letter, up to 891 pages): 2 to
+  7 probes.
+- 45 tables with 45, 55 or 70 one-line paragraphs between them (169 to 219 pages): 2 or 3 probes,
+  2.2 to 2.8 s. Without repeated headers one of these takes about 0.6 s.
+- Not flat everywhere: each start the DOM measurement misses costs a probe. With several pages of
+  wrapped paragraphs between tables on A4, 20, 40 and 80 tables took 9, 17 and 24 probes (Letter:
+  5, 8, 8). The limit is 40, so far more tables of that kind could still reach it.
+
+A page may hold a row fewer than it could.
 
 Left alone: tables with `tfoot`, `colspan`, `rowspan`, no `thead`, or nested tables; a row taller
 than a page continues without a header; a table short enough for one page is moved whole where

@@ -746,7 +746,9 @@ public final class DocumentExporter: NSObject, WKNavigationDelegate {
             if let destination = manualDestination(of: operation) {
                 try hooks.beforePrint?(operation)
                 try await exporter.isolateRadicals(source: markdown)
-                let probes = try await exporter.repeatTableHeaders(configured: operation, host: host)
+                let probes = try await exporter.repeatTableHeaders(
+                    configured: operation, host: host, fixedToken: hooks.tableToken, probed: hooks.tableProbed
+                )
                 hooks.tableProbes?(probes)
                 let completed = try await exporter.runHandout(
                     markdown: markdown, header: header, token: token, tables: tables, displayName: displayName, configured: operation,
@@ -758,7 +760,9 @@ public final class DocumentExporter: NSObject, WKNavigationDelegate {
         try hooks.beforePrint?(operation)
         if operation.printInfo.jobDisposition == .save { try await exporter.isolateRadicals(source: markdown) }
         if manualDestination(of: operation) != nil {
-            let probes = try await exporter.repeatTableHeaders(configured: operation, host: host)
+            let probes = try await exporter.repeatTableHeaders(
+                configured: operation, host: host, fixedToken: hooks.tableToken, probed: hooks.tableProbed
+            )
             hooks.tableProbes?(probes)
         }
         let completed = await exporter.run(operation, host: host)

@@ -24,6 +24,9 @@ struct ManualHooks {
     var handoutFitsTables = true
     /// Receives how many probe prints the repeated table headers took (#315).
     var tableProbes: ((Int) -> Void)?
+    /// Tests only: the table markers' text, and every probe print (#315).
+    var tableToken: String?
+    var tableProbed: ((PDFDocument) -> Void)?
 }
 
 /// What one manual run did, for the tests.
@@ -80,7 +83,9 @@ extension DocumentExporter {
         // After the cover and contents are in, so their text and pages count; before the
         // markers, so pass A and pass B print the same tables.
         try await isolateRadicals(source: markdown + "\n" + tocTitle)
-        let probes = try await repeatTableHeaders(configured: configured, host: host)
+        let probes = try await repeatTableHeaders(
+            configured: configured, host: host, fixedToken: hooks.tableToken, probed: hooks.tableProbed
+        )
         hooks.tableProbes?(probes)
         _ = try await webView.callAsyncJavaScript(
             ManualLayout.addMarkersScript, arguments: ["token": token], in: nil, contentWorld: ManualLayout.world

@@ -2,6 +2,7 @@
 import AppKit
 import Foundation
 import PDFKit
+import WebKit
 import Testing
 @testable import MarsDawnExport
 
@@ -278,6 +279,141 @@ struct TableHeaderRepeatTests {
         // A bound on the export's time that doesn't depend on the machine: each probe prints the
         // whole document once, and they must not grow with the number of tables.
         #expect((2...8).contains(probes), "\(layout): \(probes) probe prints for \(samples.count) tables")
+    }
+
+    // MARK: Probe and print, and tables far apart (PR #330 review)
+
+    /// Some words, how many and which fixed by `seed`.
+    nonisolated static func words(_ seed: Int, _ count: Int) -> String {
+        let all = "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron".split(separator: " ")
+        return (0..<count).map { String(all[(seed * 7 + $0 * 11 + $0 * $0) % all.count]) }.joined(separator: " ")
+    }
+
+    /// The last probe is split as the print is, so both must break their pages at the same
+    /// rows: an invisible marker that takes room lays the probe out unlike the print. The
+    /// last column's text wraps over the whole width, so a marker sticking out to its right
+    /// widens the page; how far depends on the token's letters.
+    @Test(arguments: ["tmmepxbcudnvbtgb", "twwwwwwwwwwwwwww", "tiiiiiiiiiiiiiii"],
+          [ExportLayout.document, .manual, .handout])
+    func theProbeBreaksWhereThePrintDoes(token: String, layout: ExportLayout) async throws {
+        let sample = Sample(prefix: "Q", rows: 120, head: ["Note"]) { row in [Self.words(row, 8 + (row * 13) % 60)] }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("table-headers-\(UUID().uuidString).pdf")
+        defer { try? FileManager.default.removeItem(at: url) }
+        var probe: [[String]] = []
+        var hooks = ManualHooks()
+        hooks.tableToken = token
+        hooks.tableProbed = { probe = Self.rowsByPage($0) }
+        _ = try await DocumentExporter.exportPDF(
+            markdown: sample.markdown, to: url, theme: .dawn, baseDirectory: nil, allowRemoteImages: false, paper: .a4,
+            layout: layout, inspect: nil, hooks: hooks
+        )
+        let printed = Self.rowsByPage(try #require(PDFDocument(url: url)))
+        #expect(!probe.isEmpty, "precondition: the probe was read")
+        // The handbook's contents pages are not in a probe.
+        #expect(probe.filter { !$0.isEmpty } == printed.filter { !$0.isEmpty }, "\(token) \(layout)")
+        #expect(layout == .manual || probe.count == printed.count, "\(token) \(layout): \(probe.count) and \(printed.count) pages")
+    }
+
+    /// A marker that sticks out of the page to the right widens what is laid out, so the probe
+    /// breaks in other places than the print does. A table that reaches the page's edge, with no
+    /// padding to hide in, shows it.
+    @Test func markingTheRowsDoesNotWidenThePage() async throws {
+        let webView = WKWebView(frame: NSRect(x: 0, y: 0, width: 600, height: 400))
+        _ = try await webView.callAsyncJavaScript(
+            """
+            document.documentElement.innerHTML = '<body style="margin:0"><div id="content">'
+              + '<table style="width:100%; border-collapse:collapse"><thead><tr><th style="padding:0">h</th></tr></thead>'
+              + '<tbody><tr><td style="padding:0; text-align:right">a</td></tr></tbody></table></div></body>';
+            """,
+            contentWorld: .page
+        )
+        let width = "return document.documentElement.scrollWidth;"
+        let before = try await webView.callAsyncJavaScript(width, contentWorld: .page) as? Int
+        let marked = try await webView.callAsyncJavaScript(
+            TableHeaderRepeat.markScript, arguments: ["token": "twwwwwwwwwwwwwwww"], contentWorld: .page
+        ) as? Int
+        #expect(marked == 1, "precondition: the table was marked")
+        let after = try await webView.callAsyncJavaScript(width, contentWorld: .page) as? Int
+        #expect(before == after, "\(before ?? -1) px wide before marking, \(after ?? -1) after")
+    }
+
+    /// A theme keeps tables whole; a split one must not be, or WebKit moves a fragment that
+    /// runs a little over to a new page and the probe no longer sees where it was planned.
+    @Test func aSplitTableIsNotKeptWhole() async throws {
+        let webView = WKWebView(frame: NSRect(x: 0, y: 0, width: 600, height: 400))
+        let kept = try await webView.callAsyncJavaScript(
+            """
+            document.documentElement.innerHTML = '<head><style>table { break-inside: avoid; }</style></head>'
+              + '<body><div id="content"><table><thead><tr><th>h</th></tr></thead>'
+              + '<tbody><tr><td>a</td></tr><tr><td>b</td></tr></tbody></table></div></body>';
+            return getComputedStyle(document.querySelector("table")).breakInside;
+            """,
+            contentWorld: .page
+        ) as? String
+        #expect(kept == "avoid", "precondition: the page keeps tables whole")
+        _ = try await webView.callAsyncJavaScript(TableHeaderRepeat.markScript, arguments: ["token": "t1"], contentWorld: .page)
+        _ = try await webView.callAsyncJavaScript(
+            "globalThis.marsDawnTables.tables[0].widths = [100];\n" + TableHeaderRepeat.applyScript,
+            arguments: ["token": "t1", "plans": [["newPage": false, "cuts": [1]] as [String: Any]]], contentWorld: .page
+        )
+        let fragments = try await webView.callAsyncJavaScript(
+            "return [...document.querySelectorAll('table')].map((t) => getComputedStyle(t).breakInside);",
+            contentWorld: .page
+        ) as? [String]
+        #expect(fragments == ["auto", "auto"], "\(fragments ?? [])")
+    }
+
+    static func rowsByPage(_ document: PDFDocument) -> [[String]] {
+        (0..<document.pageCount).map { index in
+            (document.page(at: index)?.string ?? "").matches(of: #/Q[0-9]{3}/#).map { String($0.output) }
+        }
+    }
+
+    /// What is between two tables, when it is more than a page.
+    enum Between: String, CaseIterable, CustomTestStringConvertible {
+        /// One-line paragraphs, as in the review's document.
+        case lines
+        /// Paragraphs of several lines, which go to a new page by the theme's orphans and widows.
+        case paragraphs
+
+        var testDescription: String { rawValue }
+
+        func text(table: Int) -> String {
+            switch self {
+            case .lines:
+                (1...(45 + table % 3 * 12)).map { "Filler paragraph \($0)." }.joined(separator: "\n\n")
+            case .paragraphs:
+                (1...(12 + table % 5 * 4)).map { TableHeaderRepeatTests.words($0 + table, 30 + ($0 * 37 + table * 11) % 110) + "." }
+                    .joined(separator: "\n\n")
+            }
+        }
+    }
+
+    /// Tables more than a page apart are placed without a probe for each, and no page of the
+    /// document, with a table on it or not, is left blank or nearly so.
+    @Test(arguments: Between.allCases, [DocumentExporter.Paper.a4, .letter])
+    func tablesFarApartTakeFewProbes(between: Between, paper: DocumentExporter.Paper) async throws {
+        let samples = (1...20).map { number in
+            Sample(prefix: "F\(String(format: "%02d", number))x", rows: 30 + (number * 7) % 25, head: ["Note"]) { _ in ["plain"] }
+        }
+        let markdown = samples.enumerated().map { between.text(table: $0.offset) + "\n\n" + $0.element.markdown }
+            .joined(separator: "\n\n") + "\n"
+        let (document, probes) = try await Self.export(markdown, layout: .document, paper: paper)
+        for sample in samples {
+            try Self.expectFilledPages(document, sample, layout: .document, paper: paper, "\(sample.prefix) \(between) \(paper)")
+        }
+        let margins = ExportLayout.document.pageMargins
+        let height = paper.size.height - margins.top - margins.bottom
+        for index in 0..<(document.pageCount - 1) {
+            let page = try #require(document.page(at: index))
+            let lowest = page.selection(for: page.bounds(for: .mediaBox))?.selectionsByLine()
+                .map { $0.bounds(for: page).minY }.min() ?? paper.size.height
+            #expect(lowest - margins.bottom <= 0.25 * height,
+                    "\(between) \(paper): page \(index + 1) is blank from \(Int(lowest - margins.bottom)) pt above its foot")
+        }
+        // A table whose start the DOM measurement misses costs a probe of its own; with paragraphs
+        // on A4 a few of these twenty do. A probe for every table would be twenty and more.
+        #expect((2...12).contains(probes), "\(between) \(paper): \(probes) probe prints for \(samples.count) tables")
     }
 }
 #endif

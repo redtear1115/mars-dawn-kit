@@ -31,6 +31,10 @@ enum TableHeaderRepeat {
     static let maxProbes = 40
     /// Kept free at the foot of a planned page, CSS px, for rounding.
     static let slack = 6.0
+    /// How far below its place a table's top reads back from a probe, CSS px (the marker's box
+    /// against its glyphs'). Predicted starts are shifted by it, so they agree with read ones
+    /// and a row at the foot of a page isn't planned one way and then the other.
+    static let readBack = 2.0
     /// WebKit's largest shrink of a page whose content is wider than it (its smallest is
     /// `HandoutLayout.printLayoutScale`).
     static let maxShrink = 2.0
@@ -46,6 +50,9 @@ enum TableHeaderRepeat {
         var lead: Double
         /// From the table's bottom to the next table's top (0 for the last one).
         var gap: Double
+        /// The top and bottom of every line, or box that can't be cut, in that gap, from this
+        /// table's bottom.
+        var between: [Line]
         /// Whether a forced break lies in that gap, so this table doesn't move the next.
         var gapBreaks: Bool
         /// Whether the page's CSS keeps the table whole (`break-inside: avoid`).
@@ -53,6 +60,27 @@ enum TableHeaderRepeat {
         /// The table's bottom margin. WebKit counts it when it decides a table it keeps whole
         /// fits.
         var margin: Double
+    }
+
+    /// A part of the page that goes to one page whole.
+    struct Line: Equatable {
+        var top: Double
+        var bottom: Double
+    }
+
+    /// Where the table after `table` should start on its page, when `table` ends `end` down
+    /// its own. What lies between goes over pages line by line, as it prints: a line that
+    /// doesn't fit starts a page, and what was left under it stays empty. (A position taken
+    /// as if the content could be cut anywhere is off by that much per page, and each table
+    /// after it would need a probe of its own.)
+    static func follow(_ table: Table, end: Double, page: Double) -> Double {
+        var shift = end
+        for line in table.between where shift + line.bottom > page && shift + line.top > 0 {
+            shift = -line.top
+        }
+        let next = shift + table.gap
+        // Margins don't carry over to a new page.
+        return next < page ? max(0, next) : 0
     }
 
     /// Where one table breaks.
@@ -65,8 +93,10 @@ enum TableHeaderRepeat {
 
     /// Splits `table`, whose top is `start` below the top of its page, into pages `capacity`
     /// tall. `end` is how far down its last page it reaches. `mayMove` is false while something
-    /// above the table has changed since the probe: a table moved to a new page is never seen
-    /// where it would fall again, so that is only decided from a `start` that still holds.
+    /// above the table has shifted since the probe: a table moved to a new page is never seen
+    /// where it would fall again, so that is only decided from a `start` that still holds. Until
+    /// then it is split as it would be on the new page, so what is below is planned from about
+    /// where it will be.
     static func plan(_ table: Table, start: Double, capacity: Double, mayMove: Bool = true) -> (plan: Plan, end: Double) {
         let whole = table.keptWhole ? capacity - table.margin : capacity
         let total = table.header + table.rows.reduce(0, +)
@@ -76,8 +106,8 @@ enum TableHeaderRepeat {
         var result = Plan()
         var used = start + table.header
         // The header never stays alone at the foot of a page.
-        if mayMove, let first = table.rows.first, used + first > capacity, table.lead + table.header + first <= capacity {
-            result.newPage = true
+        if let first = table.rows.first, used + first > capacity, table.lead + table.header + first <= capacity {
+            result.newPage = mayMove
             used = table.lead + table.header
         }
         var onPage = 0
@@ -100,9 +130,11 @@ enum TableHeaderRepeat {
     /// page's, in points. Returns whether any plan changed.
     static func replan(
         _ tables: [Table], markers: [String: Marker], scale: Double, topMargin: Double, capacity: Double,
-        plans: inout [Plan], starts: inout [Double?], shaved: inout [Double]
+        plans: inout [Plan], starts: inout [Double?], ends: inout [Double?], shaved: inout [Double]
     ) -> Bool {
         var changed = false
+        // Whether something above has moved what follows from where the probe printed it.
+        var shifted = false
         var predicted: Double?
         for (index, table) in tables.enumerated() {
             guard let header = markers["T\(index)H0"] else { predicted = nil; continue }
@@ -117,17 +149,32 @@ enum TableHeaderRepeat {
             // A table the probed page moved to a new page is seen there, not where it would fall:
             // it keeps its start while nothing above it changes, and is looked at again if
             // something does.
-            let start = predicted ?? (plans[index].newPage && !changed ? starts[index] ?? observed : observed)
-            let (plan, end) = plan(table, start: start, capacity: capacity - shaved[index], mayMove: !changed)
+            let start = predicted ?? (plans[index].newPage && !shifted ? starts[index] ?? observed : observed)
+            var (plan, end) = plan(table, start: start, capacity: capacity - shaved[index], mayMove: !shifted)
+            // A row that fits its page only to within a few pixels is left on the next one if it
+            // was planned there: the split still prints right, and changing it would cost a
+            // probe, and another when the next start reads a pixel differently.
+            let old = plans[index]
+            if !plan.newPage, !old.newPage, let first = old.cuts.first,
+               plan.cuts.first == first + 1, let last = old.cuts.last,
+               start + table.header + table.rows[...first].reduce(0, +) > capacity - shaved[index] - 2 * readBack {
+                plan = old
+                end = table.header + table.rows[last...].reduce(0, +)
+            }
             let moved = plan != plans[index] || (predicted != nil && abs(start - observed) > 1)
-            if plan != plans[index] { changed = true }
+            if plan != plans[index] {
+                changed = true
+                // Another split that ends where the last one did leaves what follows in place.
+                if !table.gapBreaks && ends[index].map({ abs($0 - end) > 1 }) ?? true { shifted = true }
+            }
+            ends[index] = end
             plans[index] = plan
             starts[index] = start
             predicted = nil
             if moved && !table.gapBreaks {
-                var next = end + table.gap
-                if next >= capacity { next -= capacity }
-                predicted = max(0, next)
+                // The text between isn't split by us, so it takes the page nearly to its foot: of
+                // `slack`, only what a printed table runs over its rows is left out.
+                predicted = follow(table, end: end, page: capacity + slack / 2) + readBack
             }
         }
         return changed
@@ -161,8 +208,11 @@ enum TableHeaderRepeat {
       && table.getClientRects().length > 0);
     if (!eligible.length) return 0;
     const style = document.createElement("style");
+    // A marker takes no room, and its text runs to the left of it (`direction: rtl`): running
+    // to the right, the one at the end of a row's last cell stuck out past the page, the probe
+    // was laid out wider than the print, and its breaks left a blank page in the real one.
     style.textContent = "." + token + "-row { display: inline-block; width: 0; height: 0; overflow: visible; vertical-align: top;"
-      + " color: transparent; font-size: 1px; line-height: 1px; white-space: nowrap; }";
+      + " color: transparent; font-size: 1px; line-height: 1px; white-space: nowrap; direction: rtl; }";
     document.head.append(style);
     const state = { style: style, marks: [], tables: [] };
     globalThis.marsDawnTables = state;
@@ -228,6 +278,63 @@ enum TableHeaderRepeat {
       };
       const breaks = [...document.querySelectorAll(".export-page-break, .export-h1-break")];
       const follows = (a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+      // What goes to one page whole between `table` and `next`: lines of text, with a block's
+      // first and last ones together as its `orphans` and `widows` ask, and boxes that can't
+      // be cut. Each is [top, bottom] from the table's bottom.
+      const between = (table, next) => {
+        const base = rect(table).bottom, boxes = [], blocks = new Map();
+        const walker = document.createTreeWalker(document.getElementById("content"), NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+        const range = document.createRange();
+        walker.currentNode = table;
+        let node = walker.nextSibling();
+        while (!node && walker.parentNode()) node = walker.nextSibling();
+        while (node && node !== next && follows(node, next)) {
+          let whole = false;
+          if (node.nodeType === Node.ELEMENT_NODE) {
+            whole = !node.contains(next) && (node.matches("img, svg, video, canvas, hr, tr, .katex-display")
+              || getComputedStyle(node).breakInside === "avoid");
+            if (whole) boxes.push(rect(node));
+          } else if (node.textContent.trim()) {
+            let block = node.parentElement;
+            while (getComputedStyle(block).display.startsWith("inline")) block = block.parentElement;
+            const height = parseFloat(getComputedStyle(node.parentElement).lineHeight) || 0;
+            range.selectNodeContents(node);
+            const lines = blocks.get(block) || [];
+            for (const box of range.getClientRects()) {
+              const half = Math.max(height, box.height) / 2, middle = (box.top + box.bottom) / 2;
+              const line = lines.find((other) => middle > other.top && middle < other.bottom);
+              if (line) {
+                line.top = Math.min(line.top, middle - half);
+                line.bottom = Math.max(line.bottom, middle + half);
+              } else {
+                lines.push({ top: middle - half, bottom: middle + half });
+              }
+            }
+            blocks.set(block, lines);
+          }
+          if (whole || !walker.firstChild()) {
+            node = walker.nextSibling();
+            while (!node && walker.parentNode()) node = walker.nextSibling();
+          } else {
+            node = walker.currentNode;
+          }
+        }
+        for (const [block, lines] of blocks) {
+          lines.sort((a, b) => a.top - b.top);
+          const join = (from, count) => lines.splice(from, count,
+            { top: lines[from].top, bottom: lines[from + count - 1].bottom });
+          const css = getComputedStyle(block);
+          const orphans = parseInt(css.orphans) || 2, widows = parseInt(css.widows) || 2;
+          if (lines.length < orphans + widows) {
+            join(0, lines.length);
+          } else {
+            join(lines.length - widows, widows);
+            join(0, orphans);
+          }
+          boxes.push(...lines);
+        }
+        return boxes.map((box) => [box.top - base, box.bottom - base]).sort((a, b) => a[0] - b[0]);
+      };
       const tables = state.tables.map((entry, t) => {
         const table = entry.table, next = state.tables[t + 1];
         const header = table.tHead.rows[0];
@@ -244,6 +351,7 @@ enum TableHeaderRepeat {
           marker: Math.min(...markers) - rect(table).top,
           lead: lead(table),
           gap: next ? Math.max(0, rect(next.table).top - rect(table).bottom) : 0,
+          between: next ? between(table, next.table) : [],
           gapBreaks: !!next && breaks.some((el) => !table.contains(el) && follows(table, el)
             && (el === next.table || el.contains(next.table) || follows(el, next.table))),
           keptWhole: getComputedStyle(table).breakInside === "avoid",
@@ -378,9 +486,14 @@ extension DocumentExporter {
     /// Splits the prepared page's long tables so every page of one starts with its header, for
     /// the job `configured` describes. Probe prints go to a private folder that is removed on
     /// every way out. Returns how many there were. See `TableHeaderRepeat`.
+    ///
+    /// `fixedToken` and `probed` are for tests: the markers' text, which is random otherwise,
+    /// and every probe print.
     @discardableResult
-    func repeatTableHeaders(configured: NSPrintOperation, host: NSWindow) async throws -> Int {
-        let token = "t" + ManualLayout.makeToken().lowercased().filter { $0.isLetter || $0.isNumber }
+    func repeatTableHeaders(
+        configured: NSPrintOperation, host: NSWindow, fixedToken: String? = nil, probed: ((PDFDocument) -> Void)? = nil
+    ) async throws -> Int {
+        let token = fixedToken ?? "t" + ManualLayout.makeToken().lowercased().filter { $0.isLetter || $0.isNumber }
         let marked = try await webView.callAsyncJavaScript(
             TableHeaderRepeat.markScript, arguments: ["token": token], in: nil, contentWorld: ManualLayout.world
         ) as? Int ?? 0
@@ -406,7 +519,9 @@ extension DocumentExporter {
             let tables = raw.compactMap(TableHeaderRepeat.Table.init(script:))
             if tables.count == marked {
                 let capacity = Double(info.paperSize.height - margins.top - margins.bottom) * scale - TableHeaderRepeat.slack
-                probes = try await splitTables(tables, token: token, scale: scale, capacity: capacity, configured: configured, host: host)
+                probes = try await splitTables(
+                    tables, token: token, scale: scale, capacity: capacity, configured: configured, host: host, probed: probed
+                )
             }
         }
         _ = try await webView.callAsyncJavaScript(TableHeaderRepeat.unmarkScript, arguments: [:], in: nil, contentWorld: ManualLayout.world)
@@ -416,7 +531,7 @@ extension DocumentExporter {
     /// Probes, plans and applies until no table's plan changes.
     private func splitTables(
         _ tables: [TableHeaderRepeat.Table], token: String, scale: Double, capacity: Double,
-        configured: NSPrintOperation, host: NSWindow
+        configured: NSPrintOperation, host: NSWindow, probed: ((PDFDocument) -> Void)?
     ) async throws -> Int {
         let files = FileManager.default
         let work = files.temporaryDirectory.appendingPathComponent("marsdawn-tables-\(UUID().uuidString)", isDirectory: true)
@@ -425,6 +540,7 @@ extension DocumentExporter {
 
         var plans = [TableHeaderRepeat.Plan](repeating: .init(), count: tables.count)
         var starts = [Double?](repeating: nil, count: tables.count)
+        var ends = [Double?](repeating: nil, count: tables.count)
         var shaved = [Double](repeating: 0, count: tables.count)
         var probes = 0
         while probes < TableHeaderRepeat.maxProbes {
@@ -433,10 +549,11 @@ extension DocumentExporter {
             // A probe that can't print leaves the tables as they are; the real print reports it.
             guard await printPass(like: configured, to: url, host: host), let document = PDFDocument(url: url) else { break }
             probes += 1
+            probed?(document)
             let changed = TableHeaderRepeat.replan(
                 tables, markers: TableHeaderRepeat.markers(token: token, in: document), scale: scale,
                 topMargin: Double(configured.printInfo.topMargin), capacity: capacity,
-                plans: &plans, starts: &starts, shaved: &shaved
+                plans: &plans, starts: &starts, ends: &ends, shaved: &shaved
             )
             try? files.removeItem(at: url)
             guard changed else { break }
@@ -456,9 +573,11 @@ extension TableHeaderRepeat.Table {
         func number(_ key: String) -> Double? { (script[key] as? NSNumber)?.doubleValue }
         guard let header = number("header"), let rows = script["rows"] as? [NSNumber], let marker = number("marker"),
               let lead = number("lead"), let gap = number("gap"), let gapBreaks = script["gapBreaks"] as? Bool,
-              let keptWhole = script["keptWhole"] as? Bool, let margin = number("margin") else { return nil }
+              let keptWhole = script["keptWhole"] as? Bool, let margin = number("margin"),
+              let between = script["between"] as? [[NSNumber]] else { return nil }
         self.init(
             header: header, rows: rows.map(\.doubleValue), marker: marker, lead: lead, gap: gap,
+            between: between.compactMap { $0.count == 2 ? TableHeaderRepeat.Line(top: $0[0].doubleValue, bottom: $0[1].doubleValue) : nil },
             gapBreaks: gapBreaks, keptWhole: keptWhole, margin: margin
         )
     }
