@@ -97,6 +97,40 @@ struct ToUnicodeRepairTests {
         #expect(text.contains("頁面"), "頁面 is still repaired: \(text)")
     }
 
+    // MARK: A radical and its ideograph in one document (mars-dawn-kit#315)
+
+    /// 言 and ⾔, 頁 and ⾴: each pair shares a glyph in every CJK body font.
+    static let both = "# 語言\n\n代替「言」的是「⾔」；頁面的部首是 ⾴。\n"
+
+    /// The radical stays a radical and the ideograph stays an ideograph: the radicals are drawn
+    /// in `RadicalIsolation`'s font, and only its CMap keeps them.
+    @Test(arguments: [ExportLayout.document, .manual, .handout], [DocumentExporter.Paper.a4, .letter])
+    func aRadicalDoesNotTurnItsIdeographIntoOne(layout: ExportLayout, paper: DocumentExporter.Paper) async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("tounicode-\(UUID().uuidString).pdf")
+        defer { try? FileManager.default.removeItem(at: url) }
+        _ = try await DocumentExporter.exportPDF(
+            markdown: Self.both, to: url, theme: .dawn, baseDirectory: nil, allowRemoteImages: false, paper: paper,
+            layout: layout, inspect: nil
+        )
+        let cmaps = ManualProbe.cmapDestinations(try Data(contentsOf: url))
+        let isolated = cmaps.filter { RadicalIsolation.fontNames.contains($0.font) }
+        let body = cmaps.filter { !RadicalIsolation.fontNames.contains($0.font) }
+        #expect(Set(isolated.flatMap { ManualProbe.radicals(in: $0.destinations) }) == [0x2F94, 0x2FB4],
+                "the written radicals stay radicals: \(cmaps.map(\.font))")
+        for font in body {
+            #expect(ManualProbe.radicals(in: font.destinations).isEmpty,
+                    "\(font.font) keeps \(ManualProbe.radicals(in: font.destinations).map { String($0, radix: 16) })")
+        }
+        #expect(body.contains { $0.destinations.contains(0x8A00) }, "言 is U+8A00 in a body font")
+        #expect(body.contains { $0.destinations.contains(0x9801) }, "頁 is U+9801 in a body font")
+
+        guard Self.textLayerReadsTheCMap else { return }
+        let document = try #require(PDFDocument(url: url))
+        let text = (0..<document.pageCount).compactMap { document.page(at: $0)?.string }.joined()
+        #expect(text.contains("代替「言」的是「⾔」"), "\(text)")
+        #expect(text.contains("頁面的部首是 ⾴"), "\(text)")
+    }
+
     /// A PDF with nothing to repair is left byte for byte as printed: no update is appended.
     @Test func anExportWithNoRadicalsGetsNoUpdate() async throws {
         let url = try await export("# Plain\n\nEnglish only, and 中國 with no radical twins.\n", theme: .dawn)

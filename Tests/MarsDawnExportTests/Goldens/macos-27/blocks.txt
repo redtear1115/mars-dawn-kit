@@ -1,4 +1,4 @@
-OS build: Version 27.2 (Build 26B123) | WebKit: 22625.2.8.11.9 | Paper: a4
+OS build: Version 27.2.1 (Build 26B131) | WebKit: 22625.2.8.11.9 | Paper: a4
 Page count: 5
 Lines: minX minY maxX maxY | text, whole points from the page's bottom left, sorted by text; compared within 1 pt
 
@@ -10,7 +10,7 @@ Lines: minX minY maxX maxY | text, whole points from the page's bottom left, sor
 53 487 104 495 | // RUSTCODE12
 53 304 104 311 | // TALLCODE20
 45 748 172 765 | Blocks H1MARK01
-45 640 126 647 | Heading Five H5MARK05
+45 639 126 647 | Heading Five H5MARK05
 45 658 138 667 | Heading Four H4MARK04
 45 621 121 629 | Heading Six H6MARK06
 45 680 164 691 | Heading Three H3MARK03
@@ -66,28 +66,28 @@ Lines: minX minY maxX maxY | text, whole points from the page's bottom left, sor
 53 384 57 392 | }
 
 --- Page 2 ---
-53 782 191 790 | let line034 = 34 // filler line 34
-53 775 191 782 | let line035 = 35 // filler line 35
-53 767 191 775 | let line036 = 36 // filler line 36
-53 760 191 767 | let line037 = 37 // filler line 37
-53 752 191 760 | let line038 = 38 // filler line 38
-53 745 191 752 | let line039 = 39 // filler line 39
-53 737 191 745 | let line040 = 40 // filler line 40
-53 730 191 737 | let line041 = 41 // filler line 41
-53 722 191 730 | let line042 = 42 // filler line 42
-53 715 191 722 | let line043 = 43 // filler line 43
-53 707 191 715 | let line044 = 44 // filler line 44
-53 700 191 707 | let line045 = 45 // filler line 45
-53 692 191 700 | let line046 = 46 // filler line 46
-53 685 191 692 | let line047 = 47 // filler line 47
-53 677 191 685 | let line048 = 48 // filler line 48
-53 670 191 677 | let line049 = 49 // filler line 49
-53 662 191 670 | let line050 = 50 // filler line 50
-53 655 191 662 | let line051 = 51 // filler line 51
-53 647 191 655 | let line052 = 52 // filler line 52
-53 640 191 647 | let line053 = 53 // filler line 53
+53 783 191 790 | let line034 = 34 // filler line 34
+53 775 191 783 | let line035 = 35 // filler line 35
+53 768 191 775 | let line036 = 36 // filler line 36
+53 760 191 768 | let line037 = 37 // filler line 37
+53 753 191 760 | let line038 = 38 // filler line 38
+53 745 191 753 | let line039 = 39 // filler line 39
+53 738 191 745 | let line040 = 40 // filler line 40
+53 730 191 738 | let line041 = 41 // filler line 41
+53 723 191 730 | let line042 = 42 // filler line 42
+53 715 191 723 | let line043 = 43 // filler line 43
+53 708 191 715 | let line044 = 44 // filler line 44
+53 700 191 708 | let line045 = 45 // filler line 45
+53 693 191 700 | let line046 = 46 // filler line 46
+53 685 191 693 | let line047 = 47 // filler line 47
+53 678 191 685 | let line048 = 48 // filler line 48
+53 670 191 678 | let line049 = 49 // filler line 49
+53 663 191 670 | let line050 = 50 // filler line 50
+53 655 191 663 | let line051 = 51 // filler line 51
+53 648 191 655 | let line052 = 52 // filler line 52
+53 640 191 648 | let line053 = 53 // filler line 53
 53 632 191 640 | let line054 = 54 // filler line 54
-53 625 191 632 | let line055 = 55 // filler line 55
+53 625 191 633 | let line055 = 55 // filler line 55
 53 617 191 625 | let line056 = 56 // filler line 56
 53 610 191 617 | let line057 = 57 // filler line 57
 53 602 191 610 | let line058 = 58 // filler line 58
@@ -121,40 +121,40 @@ Lines: minX minY maxX maxY | text, whole points from the page's bottom left, sor
 53 392 191 400 | let line086 = 86 // filler line 86
 53 385 191 392 | let line087 = 87 // filler line 87
 53 377 191 385 | let line088 = 88 // filler line 88
-53 369 191 377 | let line089 = 89 // filler line 89
-53 362 191 369 | let line090 = 90 // filler line 90
-53 354 191 362 | let line091 = 91 // filler line 91
-53 347 191 354 | let line092 = 92 // filler line 92
-53 339 191 347 | let line093 = 93 // filler line 93
-53 332 191 339 | let line094 = 94 // filler line 94
-53 324 191 332 | let line095 = 95 // filler line 95
-53 317 191 324 | let line096 = 96 // filler line 96
-53 309 191 317 | let line097 = 97 // filler line 97
-53 302 191 309 | let line098 = 98 // filler line 98
-53 294 191 302 | let line099 = 99 // filler line 99
-53 287 199 294 | let line100 = 100 // filler line 100
-53 279 199 287 | let line101 = 101 // filler line 101
-53 272 199 279 | let line102 = 102 // filler line 102
-53 264 199 272 | let line103 = 103 // filler line 103
-53 257 199 264 | let line104 = 104 // filler line 104
-53 249 199 257 | let line105 = 105 // filler line 105
-53 242 199 249 | let line106 = 106 // filler line 106
-53 234 199 242 | let line107 = 107 // filler line 107
-53 227 199 234 | let line108 = 108 // filler line 108
-53 219 199 227 | let line109 = 109 // filler line 109
-53 212 199 219 | let line110 = 110 // filler line 110
-53 204 199 212 | let line111 = 111 // filler line 111
-53 197 199 204 | let line112 = 112 // filler line 112
-53 189 199 197 | let line113 = 113 // filler line 113
-53 182 199 189 | let line114 = 114 // filler line 114
-53 174 199 182 | let line115 = 115 // filler line 115
-53 167 199 174 | let line116 = 116 // filler line 116
-53 159 199 167 | let line117 = 117 // filler line 117
-53 152 199 159 | let line118 = 118 // filler line 118
-53 144 199 152 | let line119 = 119 // filler line 119
-53 137 199 144 | let line120 = 120 // filler line 120
-53 129 199 137 | let line121 = 121 // filler line 121
-53 122 199 129 | let line122 = 122 // filler line 122
+53 370 191 377 | let line089 = 89 // filler line 89
+53 362 191 370 | let line090 = 90 // filler line 90
+53 355 191 362 | let line091 = 91 // filler line 91
+53 347 191 355 | let line092 = 92 // filler line 92
+53 340 191 347 | let line093 = 93 // filler line 93
+53 332 191 340 | let line094 = 94 // filler line 94
+53 325 191 332 | let line095 = 95 // filler line 95
+53 317 191 325 | let line096 = 96 // filler line 96
+53 310 191 317 | let line097 = 97 // filler line 97
+53 302 191 310 | let line098 = 98 // filler line 98
+53 295 191 302 | let line099 = 99 // filler line 99
+53 287 199 295 | let line100 = 100 // filler line 100
+53 280 199 287 | let line101 = 101 // filler line 101
+53 272 199 280 | let line102 = 102 // filler line 102
+53 265 199 272 | let line103 = 103 // filler line 103
+53 257 199 265 | let line104 = 104 // filler line 104
+53 250 199 257 | let line105 = 105 // filler line 105
+53 242 199 250 | let line106 = 106 // filler line 106
+53 235 199 242 | let line107 = 107 // filler line 107
+53 227 199 235 | let line108 = 108 // filler line 108
+53 220 199 227 | let line109 = 109 // filler line 109
+53 212 199 220 | let line110 = 110 // filler line 110
+53 205 199 212 | let line111 = 111 // filler line 111
+53 197 199 205 | let line112 = 112 // filler line 112
+53 190 199 197 | let line113 = 113 // filler line 113
+53 182 199 190 | let line114 = 114 // filler line 114
+53 175 199 182 | let line115 = 115 // filler line 115
+53 167 199 175 | let line116 = 116 // filler line 116
+53 160 199 167 | let line117 = 117 // filler line 117
+53 152 199 160 | let line118 = 118 // filler line 118
+53 145 199 152 | let line119 = 119 // filler line 119
+53 137 199 145 | let line120 = 120 // filler line 120
+53 130 199 137 | let line121 = 121 // filler line 121
+53 122 199 130 | let line122 = 122 // filler line 122
 53 114 199 122 | let line123 = 123 // filler line 123
 53 107 199 114 | let line124 = 124 // filler line 124
 53 99 199 107 | let line125 = 125 // filler line 125
@@ -167,24 +167,23 @@ Lines: minX minY maxX maxY | text, whole points from the page's bottom left, sor
 
 --- Page 3 ---
 53 565 116 572 | // TALLCODEEND21
-52 432 167 440 | 1 row001 LONGTBLFIRST25
-52 262 60 270 | 10
-52 243 59 251 | 11
-52 224 60 233 | 12
-52 205 60 214 | 13
-52 186 60 195 | 14
+52 431 167 440 | 1 row001 LONGTBLFIRST25
+52 261 60 270 | 10
+52 242 59 251 | 11
+52 223 60 232 | 12
+52 204 60 213 | 13
+52 185 60 194 | 14
 52 167 60 176 | 15
 52 148 60 157 | 16
 52 129 60 138 | 17
 52 110 60 119 | 18
 52 91 60 100 | 19
-52 413 103 422 | 2 row002
-52 73 61 82 | 20
-52 54 60 63 | 21
-52 394 103 403 | 3 row003
-52 375 103 384 | 4 row004
-52 356 103 365 | 5 row005
-52 337 103 346 | 6 row006
+52 412 103 421 | 2 row002
+52 72 61 81 | 20
+52 394 103 402 | 3 row003
+52 375 103 383 | 4 row004
+52 355 103 364 | 5 row005
+52 336 103 345 | 6 row006
 52 318 102 327 | 7 row007
 52 299 103 308 | 8 row008
 52 280 103 289 | 9 row009
@@ -204,28 +203,28 @@ Lines: minX minY maxX maxY | text, whole points from the page's bottom left, sor
 437 516 465 525 | WCol10
 478 516 505 525 | WCol11
 518 516 546 525 | WCol12
-53 782 199 790 | let line132 = 132 // filler line 132
-53 775 199 782 | let line133 = 133 // filler line 133
-53 767 199 775 | let line134 = 134 // filler line 134
-53 760 199 767 | let line135 = 135 // filler line 135
-53 752 199 760 | let line136 = 136 // filler line 136
-53 745 199 752 | let line137 = 137 // filler line 137
-53 737 199 745 | let line138 = 138 // filler line 138
-53 730 199 737 | let line139 = 139 // filler line 139
-53 722 199 730 | let line140 = 140 // filler line 140
-53 715 199 722 | let line141 = 141 // filler line 141
-53 707 199 715 | let line142 = 142 // filler line 142
-53 700 199 707 | let line143 = 143 // filler line 143
-53 692 199 700 | let line144 = 144 // filler line 144
-53 685 199 692 | let line145 = 145 // filler line 145
-53 677 199 685 | let line146 = 146 // filler line 146
-53 670 199 677 | let line147 = 147 // filler line 147
-53 662 199 670 | let line148 = 148 // filler line 148
-53 655 199 662 | let line149 = 149 // filler line 149
-53 647 199 655 | let line150 = 150 // filler line 150
-53 640 199 647 | let line151 = 151 // filler line 151
+53 783 199 790 | let line132 = 132 // filler line 132
+53 775 199 783 | let line133 = 133 // filler line 133
+53 768 199 775 | let line134 = 134 // filler line 134
+53 760 199 768 | let line135 = 135 // filler line 135
+53 753 199 760 | let line136 = 136 // filler line 136
+53 745 199 753 | let line137 = 137 // filler line 137
+53 738 199 745 | let line138 = 138 // filler line 138
+53 730 199 738 | let line139 = 139 // filler line 139
+53 723 199 730 | let line140 = 140 // filler line 140
+53 715 199 723 | let line141 = 141 // filler line 141
+53 708 199 715 | let line142 = 142 // filler line 142
+53 700 199 708 | let line143 = 143 // filler line 143
+53 693 199 700 | let line144 = 144 // filler line 144
+53 685 199 693 | let line145 = 145 // filler line 145
+53 678 199 685 | let line146 = 146 // filler line 146
+53 670 199 678 | let line147 = 147 // filler line 147
+53 663 199 670 | let line148 = 148 // filler line 148
+53 655 199 663 | let line149 = 149 // filler line 149
+53 648 199 655 | let line150 = 150 // filler line 150
+53 640 199 648 | let line151 = 151 // filler line 151
 53 632 199 640 | let line152 = 152 // filler line 152
-53 625 199 632 | let line153 = 153 // filler line 153
+53 625 199 633 | let line153 = 153 // filler line 153
 53 617 199 625 | let line154 = 154 // filler line 154
 53 610 199 617 | let line155 = 155 // filler line 155
 53 602 199 610 | let line156 = 156 // filler line 156
@@ -233,18 +232,17 @@ Lines: minX minY maxX maxY | text, whole points from the page's bottom left, sor
 53 587 199 595 | let line158 = 158 // filler line 158
 53 580 199 587 | let line159 = 159 // filler line 159
 53 572 199 580 | let line160 = 160 // filler line 160
-77 262 102 270 | row010
-77 243 101 251 | row011
-77 224 102 233 | row012
-77 205 102 214 | row013
-77 186 102 195 | row014
+77 261 102 270 | row010
+77 242 101 251 | row011
+77 223 102 232 | row012
+77 204 102 213 | row013
+77 185 102 194 | row014
 77 167 102 176 | row015
 77 148 102 157 | row016
 77 129 101 138 | row017
 77 110 102 119 | row018
 77 91 102 100 | row019
-77 73 103 82 | row020
-77 54 102 63 | row021
+77 72 103 81 | row020
 52 497 84 506 | wv01A23
 97 497 116 506 | wv02
 139 497 158 506 | wv03
@@ -259,107 +257,113 @@ Lines: minX minY maxX maxY | text, whole points from the page's bottom left, sor
 518 497 536 506 | wv12
 
 --- Page 4 ---
-52 775 61 783 | 22
-52 756 61 764 | 23
-52 737 61 746 | 24
-52 718 61 727 | 25
-52 699 61 708 | 26
-52 680 61 689 | 27
-52 661 61 670 | 28
-52 642 61 651 | 29
-52 624 61 632 | 30
-52 604 60 613 | 31
-52 586 61 595 | 32
-52 567 61 576 | 33
-52 548 61 557 | 34
-52 529 61 538 | 35
-52 510 61 519 | 36
-52 491 61 500 | 37
-52 472 61 481 | 38
-52 453 61 462 | 39
-52 435 61 443 | 40
-52 416 60 424 | 41
-52 397 61 406 | 42
-52 378 61 387 | 43
-52 359 62 368 | 44
-52 340 61 349 | 45
-52 321 62 330 | 46
-52 302 61 311 | 47
-52 283 62 292 | 48
-52 264 62 273 | 49
-52 246 61 254 | 50
-52 227 60 235 | 51
-52 208 61 217 | 52
-52 189 61 198 | 53
-52 170 61 179 | 54
-52 151 61 160 | 55
-52 132 61 141 | 56
-52 113 61 122 | 57
-52 94 61 103 | 58
-52 75 61 84 | 59
-52 57 61 66 | 60
-77 775 103 783 | row022
-77 756 103 764 | row023
-77 737 103 746 | row024
-77 718 103 727 | row025
-77 699 103 708 | row026
-77 680 102 689 | row027
-77 661 103 670 | row028
-77 642 103 651 | row029
-77 624 103 632 | row030
-77 604 102 613 | row031
-77 586 103 595 | row032
-77 567 103 576 | row033
-77 548 103 557 | row034
-77 529 103 538 | row035
-77 510 103 519 | row036
-77 491 103 500 | row037
-77 472 103 481 | row038
-77 453 103 462 | row039
-77 435 103 443 | row040
-77 416 102 424 | row041
-77 397 103 406 | row042
-77 378 103 387 | row043
-77 359 103 368 | row044
-77 340 103 349 | row045
-77 321 103 330 | row046
-77 302 103 311 | row047
-77 283 103 292 | row048
-77 264 103 273 | row049
-77 246 103 254 | row050
-77 227 102 235 | row051
-77 208 103 217 | row052
-77 189 103 198 | row053
-77 170 103 179 | row054
-77 151 103 160 | row055
-77 132 103 141 | row056
-77 113 102 122 | row057
-77 94 103 103 | row058
-77 75 103 84 | row059
-77 57 167 66 | row060 LONGTBLLAST99
+52 756 60 765 | 21
+52 737 61 746 | 22
+52 719 61 728 | 23
+52 700 61 709 | 24
+52 681 61 690 | 25
+52 662 61 671 | 26
+52 643 61 652 | 27
+52 624 61 633 | 28
+52 605 61 614 | 29
+52 586 61 595 | 30
+52 568 60 577 | 31
+52 549 61 558 | 32
+52 530 61 539 | 33
+52 511 61 519 | 34
+52 492 61 501 | 35
+52 473 61 482 | 36
+52 454 61 463 | 37
+52 435 61 444 | 38
+52 417 61 425 | 39
+52 398 61 406 | 40
+52 379 60 387 | 41
+52 359 61 368 | 42
+52 341 61 350 | 43
+52 322 62 331 | 44
+52 303 61 312 | 45
+52 284 62 293 | 46
+52 265 61 274 | 47
+52 246 62 255 | 48
+52 227 62 236 | 49
+52 208 61 217 | 50
+52 190 60 199 | 51
+52 171 61 180 | 52
+52 152 61 161 | 53
+52 133 61 142 | 54
+52 114 61 123 | 55
+52 95 61 104 | 56
+52 76 61 85 | 57
+52 57 61 66 | 58
+52 776 63 785 | Idx
+112 776 132 785 | Value
+77 756 102 765 | row021
+77 737 103 746 | row022
+77 719 103 728 | row023
+77 700 103 709 | row024
+77 681 103 690 | row025
+77 662 103 671 | row026
+77 643 102 652 | row027
+77 624 103 633 | row028
+77 605 103 614 | row029
+77 586 103 595 | row030
+77 568 102 577 | row031
+77 549 103 558 | row032
+77 530 103 539 | row033
+77 511 103 519 | row034
+77 492 103 501 | row035
+77 473 103 482 | row036
+77 454 103 463 | row037
+77 435 103 444 | row038
+77 417 103 425 | row039
+77 398 103 406 | row040
+77 379 102 387 | row041
+77 359 103 368 | row042
+77 341 103 350 | row043
+77 322 103 331 | row044
+77 303 103 312 | row045
+77 284 103 293 | row046
+77 265 103 274 | row047
+77 246 103 255 | row048
+77 227 103 236 | row049
+77 208 103 217 | row050
+77 190 102 199 | row051
+77 171 103 180 | row052
+77 152 103 161 | row053
+77 133 103 142 | row054
+77 114 103 123 | row055
+77 95 103 104 | row056
+77 76 102 85 | row057
+77 57 103 66 | row058
 
 --- Page 5 ---
-310 555 315 566 | 2
-256 608 288 620 | 2 b=
-275 609 297 620 | 2 c2
-58 670 142 679 | Done task TASKDONE31
-45 454 201 462 | Last paragraph marker BLOCKSENDMARK99.
-54 750 170 758 | Level one quote QUOTE1MARK27.
-72 710 196 719 | Level three quote QUOTE3MARK29.
-63 730 181 738 | Level two quote QUOTE2MARK28.
-300 609 426 618 | MATHINLINEAFTER36 in a sentence.
-69 643 208 652 | Nested done task TASKNESTEDDONE33
-69 658 187 666 | Nested open task TASKNESTED32
-58 629 143 638 | Open task TASKOPEN34
-45 533 220 542 | Paragraph after block math MATHBLOCKAFTER38.
-45 474 196 482 | Paragraph after horizontal rule HRAFTER40.
-45 589 230 598 | Paragraph before block math MATHBLOCKBEFORE37.
-45 513 207 522 | Paragraph before horizontal rule HRBEFORE39.
-45 609 249 618 | Paragraph before inline math MATHINLINEBEFORE35. Inline
-45 769 235 778 | Paragraph before nested block quotes QUOTEHEAD26.
-45 690 188 699 | Paragraph before task lists TASKHEAD30.
-251 608 269 619 | a +
-279 562 292 572 | i=
-266 552 276 559 | i=1
-296 568 329 578 | n(n + 1)
-265 556 274 580 | ∑n
+310 500 315 511 | 2
+256 553 288 565 | 2 b=
+275 553 297 565 | 2 c2
+52 756 61 765 | 59
+52 737 61 746 | 60
+58 615 142 624 | Done task TASKDONE31
+52 776 63 785 | Idx
+45 399 201 407 | Last paragraph marker BLOCKSENDMARK99.
+54 694 170 703 | Level one quote QUOTE1MARK27.
+72 654 196 663 | Level three quote QUOTE3MARK29.
+63 674 181 683 | Level two quote QUOTE2MARK28.
+300 554 426 563 | MATHINLINEAFTER36 in a sentence.
+69 588 208 597 | Nested done task TASKNESTEDDONE33
+69 602 187 611 | Nested open task TASKNESTED32
+58 574 143 583 | Open task TASKOPEN34
+45 478 220 487 | Paragraph after block math MATHBLOCKAFTER38.
+45 418 196 427 | Paragraph after horizontal rule HRAFTER40.
+45 534 230 543 | Paragraph before block math MATHBLOCKBEFORE37.
+45 458 207 467 | Paragraph before horizontal rule HRBEFORE39.
+45 554 249 563 | Paragraph before inline math MATHINLINEBEFORE35. Inline
+45 714 235 723 | Paragraph before nested block quotes QUOTEHEAD26.
+45 635 188 644 | Paragraph before task lists TASKHEAD30.
+112 776 132 785 | Value
+251 553 269 563 | a +
+279 506 292 517 | i=
+266 496 276 504 | i=1
+296 512 329 523 | n(n + 1)
+77 756 103 765 | row059
+77 737 167 746 | row060 LONGTBLLAST99
+265 501 274 525 | ∑n

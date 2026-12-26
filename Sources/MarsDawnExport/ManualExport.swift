@@ -22,6 +22,11 @@ struct ManualHooks {
     var handoutReport: ((HandoutReport) -> Void)?
     /// Tests only: false skips the handout's table fitting (A1-R2), for its control.
     var handoutFitsTables = true
+    /// Receives how many probe prints the repeated table headers took (#315).
+    var tableProbes: ((Int) -> Void)?
+    /// Tests only: the table markers' text, and every probe print (#315).
+    var tableToken: String?
+    var tableProbed: ((PDFDocument) -> Void)?
 }
 
 /// What one manual run did, for the tests.
@@ -75,6 +80,13 @@ extension DocumentExporter {
         let headings = rows.map { ManualLayout.Heading(level: ($0["level"] as? Int) ?? 2, text: ($0["text"] as? String) ?? "") }
         // The cover's logo, like any image, has to be in before the page prints.
         try await waitForContent(until: ContinuousClock.now + Self.contentTimeout)
+        // After the cover and contents are in, so their text and pages count; before the
+        // markers, so pass A and pass B print the same tables.
+        try await isolateRadicals(source: markdown + "\n" + tocTitle)
+        let probes = try await repeatTableHeaders(
+            configured: configured, host: host, fixedToken: hooks.tableToken, probed: hooks.tableProbed
+        )
+        hooks.tableProbes?(probes)
         _ = try await webView.callAsyncJavaScript(
             ManualLayout.addMarkersScript, arguments: ["token": token], in: nil, contentWorld: ManualLayout.world
         )
@@ -126,7 +138,7 @@ extension DocumentExporter {
         // Once, on the final file. The caller's contents title is drawn in the body's fonts, so
         // its radicals (if any) are kept like the document's own; the footer has its own font.
         let generated = ToUnicodeRepair.GeneratedText(fonts: [footers.fontName], text: footers.allText)
-        let outcome = ToUnicodeRepair.repairFile(at: finalURL, source: markdown + "\n" + tocTitle, generated: generated)
+        let outcome = ToUnicodeRepair.repairFile(at: finalURL, source: markdown + "\n" + tocTitle, generated: generated, isolated: isolatedRadicals)
 
         if let report = hooks.report {
             report(ManualReport(

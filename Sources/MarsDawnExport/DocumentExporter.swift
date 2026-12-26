@@ -340,6 +340,9 @@ public final class DocumentExporter: NSObject, WKNavigationDelegate {
     /// remaining print time is not the walk, so the simplest grouping stays.
     static let printGroupSize = 50
 
+    /// The radicals this export drew in a font of their own (`isolateRadicals`).
+    var isolatedRadicals: ToUnicodeRepair.Isolated?
+
     /// Tests only: false prints the page with its blocks ungrouped, the grouping's control.
     var groupsBlocksForPrint = true
     private var groupedForPrint = false
@@ -742,6 +745,11 @@ public final class DocumentExporter: NSObject, WKNavigationDelegate {
             // doesn't save straight to one (a print panel) gets the header and the margins only.
             if let destination = manualDestination(of: operation) {
                 try hooks.beforePrint?(operation)
+                try await exporter.isolateRadicals(source: markdown)
+                let probes = try await exporter.repeatTableHeaders(
+                    configured: operation, host: host, fixedToken: hooks.tableToken, probed: hooks.tableProbed
+                )
+                hooks.tableProbes?(probes)
                 let completed = try await exporter.runHandout(
                     markdown: markdown, header: header, token: token, tables: tables, displayName: displayName, configured: operation,
                     destination: destination, host: host, hooks: hooks
@@ -750,12 +758,19 @@ public final class DocumentExporter: NSObject, WKNavigationDelegate {
             }
         }
         try hooks.beforePrint?(operation)
+        if operation.printInfo.jobDisposition == .save { try await exporter.isolateRadicals(source: markdown) }
+        if manualDestination(of: operation) != nil {
+            let probes = try await exporter.repeatTableHeaders(
+                configured: operation, host: host, fixedToken: hooks.tableToken, probed: hooks.tableProbed
+            )
+            hooks.tableProbes?(probes)
+        }
         let completed = await exporter.run(operation, host: host)
         // A PDF saved to a file gets its text layer repaired: CJK radicals where the page shows
         // ideographs (mars-dawn-kit#18). Printing to paper has no text layer to repair.
         if completed, operation.printInfo.jobDisposition == .save,
            let url = operation.printInfo.dictionary()[NSPrintInfo.AttributeKey.jobSavingURL] as? URL {
-            ToUnicodeRepair.repairFile(at: url, source: markdown)
+            ToUnicodeRepair.repairFile(at: url, source: markdown, isolated: exporter.isolatedRadicals)
         }
         return (completed, exporter.diagramErrors, exporter.diagramErrorDetails)
     }
