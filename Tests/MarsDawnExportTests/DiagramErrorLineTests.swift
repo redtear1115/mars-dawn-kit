@@ -10,10 +10,10 @@ import Testing
 /// being present:
 /// - `fenceLine`: the document line the diagram's fence (` ```mermaid `) starts on, present
 ///   whenever the block's own `data-line` is known.
-/// - `line`: the document line **of the error itself** — `fenceLine` plus Mermaid's own line
-///   number from inside its message, mapped the same way `preview.js`'s
-///   `mapMermaidLineToDocument` does — present only when Mermaid's message actually names a line
-///   (some errors, like an undetected diagram type, don't) *and* `fenceLine` is known.
+/// - `line`: the document line **of the error itself** — `fenceLine` plus the line of the
+///   diagram's source the error points at (`preview.js`'s `mermaidSourceLine`) — present only
+///   when Mermaid's message names a line (some errors, like an undetected diagram type, don't),
+///   it traces back to one source line, *and* `fenceLine` is known.
 ///
 /// Additive, not a replacement: `diagramErrors` (`[String]`) and `runReportingDiagrams`'s 2-tuple
 /// are both unchanged, since they're public API (the app's own `ReviewPrompterTests.swift`
@@ -156,6 +156,105 @@ struct DiagramErrorLineTests {
         }
         #expect(result.completed)
         #expect(!result.diagramErrors.isEmpty)
+    }
+
+    /// One diagram with one mistake, and the document line the mistake is on. `marker` is the text
+    /// of that line, so the expectation is read off the document rather than counted by hand.
+    struct LineCase: Sendable, CustomTestStringConvertible {
+        let name: String
+        let diagram: String
+        var testDescription: String { name }
+    }
+
+    /// In every diagram `@` marks the offending line (it's removed before rendering). Mermaid
+    /// strips some of each diagram before parsing it, so its own line numbers fall short of these.
+    nonisolated private static let lineCases: [LineCase] = [
+        // Nothing stripped: must not shift.
+        .init(name: "plain flowchart", diagram: "flowchart LR\n  A-->B\n@  B-->(\n"),
+        .init(name: "front matter", diagram: "---\ntitle: x\n---\nflowchart LR\n  A-->B\n@  B-->(\n"),
+        .init(name: "front matter and blank lines", diagram: "---\ntitle: x\n---\n\n\nflowchart LR\n  A-->B\n@  B-->(\n"),
+        .init(name: "comment lines", diagram: "%% one\nflowchart LR\n  %% two\n  A-->B\n\n  %% three\n@  B-->(\n"),
+        .init(name: "init directive", diagram: "%%{init: {'theme': 'base'}}%%\nflowchart LR\n  A-->B\n@  B-->(\n"),
+        .init(name: "multi-line init directive", diagram: "%%{init: {\n  'theme': 'base'\n}}%%\nflowchart LR\n  A-->B\n@  B-->(\n"),
+        .init(name: "leading blank lines", diagram: "\n\n\nflowchart LR\n  A-->B\n@  B-->(\n"),
+        .init(name: "blank lines after a closing brace", diagram: "flowchart LR\n  A{x}\n\n\n  A-->B\n@  B-->(\n"),
+        .init(name: "everything at once", diagram: "---\ntitle: x\n---\n\n%%{init: {'theme': 'base'}}%%\n\n%% note\nflowchart LR\n  A{x}\n\n  A-->B\n@  B-->(\n"),
+        // Read to the end of the input: the line that opened what was never closed.
+        .init(name: "unclosed [", diagram: "flowchart LR\n  A-->B\n@  B[unclosed\n  C-->D\n  D-->E\n"),
+        .init(name: "unclosed |", diagram: "flowchart LR\n  A-->B\n@  B-->|unclosed C\n  C-->D\n  D-->E\n"),
+        .init(name: "unclosed (", diagram: "flowchart LR\n  A-->B\n@  B(unclosed\n  C-->D\n  D-->E\n"),
+        .init(name: "unclosed {", diagram: "flowchart LR\n  A-->B\n@  B{unclosed\n  C-->D\n  D-->E\n"),
+        .init(name: "unclosed \"", diagram: "flowchart LR\n  A-->B\n@  B[\"unclosed]\n  C-->D\n  D-->E\n"),
+        .init(name: "unclosed [ after comments", diagram: "%% one\n%% two\nflowchart LR\n  A-->B\n@  B[unclosed\n  C-->D\n"),
+        .init(name: "arrow with no target at the end", diagram: "flowchart LR\n  A-->B\n@  B-->\n"),
+        .init(name: "subgraph with no end", diagram: "flowchart LR\n  subgraph one\n  A-->B\n@  B-->C\n"),
+        .init(name: "subgraph with no end, then comments", diagram: "flowchart LR\n  subgraph one\n  A-->B\n@  B-->C\n%% done\n\n"),
+        // Other diagram types.
+        .init(name: "class note with an unclosed \"", diagram: "classDiagram\n  class A\n@  note \"open\n  class C\n"),
+        .init(name: "state with an unclosed \"", diagram: "stateDiagram-v2\n  a-->b\n@  state \"open\n  c-->d\n"),
+        .init(name: "sequence", diagram: "---\ntitle: x\n---\nsequenceDiagram\n  %% note\n  A->>B: x\n@  A->>\n  B->>A: z\n"),
+        .init(name: "sequence loop with no end", diagram: "%% note\nsequenceDiagram\n  A->>B: x\n  loop y\n@  B->>A: z\n"),
+        .init(name: "pie (Langium)", diagram: "---\ntitle: x\n---\n%% note\npie\n  \"a\" : 1\n@  \"b\" 2\n"),
+        .init(name: "sankey drops blank lines", diagram: "sankey-beta\n\n\na,b,1\n\n\n@c,d\n"),
+        .init(name: "agentflow keeps comments", diagram: "---\ntitle: x\n---\nagentflow-beta\n  %% one\n  %% two\n  a-->b\n@  b-->(\n"),
+    ]
+
+    /// `diagram` without its `@`, fenced, and the document line that `@` was on.
+    private static func fenced(_ diagram: String, after prefix: String = "# Title\n\n", indent: String = "") -> (markdown: String, line: Int) {
+        let body = diagram.dropLast().components(separatedBy: "\n").map { indent + $0 }.joined(separator: "\n")
+        let marked = "\(prefix)\(indent)```mermaid\n\(body)\n\(indent)```\n"
+        let line = marked.components(separatedBy: "\n").firstIndex { $0.contains("@") }! + 1
+        return (marked.replacingOccurrences(of: "@", with: ""), line)
+    }
+
+    private func details(_ markdown: String) async throws -> [DocumentExporter.DiagramError] {
+        let exporter = DocumentExporter(baseDirectory: nil, allowRemoteImages: false)
+        try await exporter.prepare(markdown: markdown, theme: .dawn)
+        return exporter.diagramErrorDetails
+    }
+
+    @Test(arguments: lineCases) func theLineIsTheOneTheMistakeIsOn(_ testCase: LineCase) async throws {
+        let (markdown, line) = Self.fenced(testCase.diagram)
+        let found = try await details(markdown)
+        #expect(found.map(\.line) == [line], "\(found)")
+        #expect(found.first?.message.contains("line \(line)") == true, "\(found)")
+    }
+
+    /// Where the fence sits, and how the file ends its lines, moves nothing.
+    @Test func theLineIsRightWhereverTheFenceIs() async throws {
+        let diagram = "%% note\nflowchart LR\n  A-->B\n@  B-->(\n"
+        let documents: [(String, (markdown: String, line: Int))] = [
+            ("block quote", Self.fenced(diagram, after: "Intro.\n\n", indent: "> ")),
+            ("list item", Self.fenced(diagram, after: "- item\n\n", indent: "  ")),
+            ("document front matter", Self.fenced(diagram, after: "---\ntitle: doc\n---\n\n# Title\n\n")),
+        ]
+        for (name, document) in documents {
+            let found = try await details(document.markdown)
+            #expect(found.map(\.line) == [document.line], "\(name): \(found)")
+        }
+        let (markdown, line) = Self.fenced("---\ntitle: x\n---\n\n" + diagram)
+        let crlf = try await details(markdown.replacingOccurrences(of: "\n", with: "\r\n"))
+        #expect(crlf.map(\.line) == [line], "CRLF: \(crlf)")
+    }
+
+    @Test func eachDiagramInADocumentGetsItsOwnLine() async throws {
+        let first = Self.fenced("%% one\n%% two\nflowchart LR\n@  B-->(\n")
+        let second = Self.fenced("flowchart LR\n  A-->B\n@  B-->(\n", after: first.markdown + "\nBetween.\n\n")
+        let third = Self.fenced("\n\nflowchart LR\n@  B[open\n  C-->D\n", after: second.markdown + "\n")
+        let found = try await details(third.markdown)
+        #expect(found.map(\.line) == [first.line, second.line, third.line], "\(found)")
+    }
+
+    /// A directive spanning lines that leaves text on both sides joins two source lines into one:
+    /// an error there belongs to neither for certain, so no line is given.
+    @Test func aLineJoinedFromTwoSourceLinesGivesNoLine() async throws {
+        let (markdown, _) = Self.fenced("flowchart LR\n@  A-->B %%{init: {\n}}%% -->(\n")
+        let found = try await details(markdown)
+        #expect(found.count == 1, "\(found)")
+        #expect(found.first?.fenceLine == 3, "\(found)")
+        #expect(found.first?.line == nil, "\(found)")
+        // Positive control: Mermaid's message does name a line, so nil isn't for lack of one.
+        #expect(found.first?.message.contains("line 2") == true, "\(found)")
     }
 }
 #endif

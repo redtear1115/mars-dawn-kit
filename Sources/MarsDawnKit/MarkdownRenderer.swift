@@ -878,7 +878,11 @@ private struct HTMLVisitor: MarkupVisitor {
             .filter { $0.isLetter || $0.isNumber || "_+#.-".contains($0) } ?? ""
 
         if language.lowercased() == "mermaid" {
-            return "<div class=\"mermaid-block\"\(lineAttribute(codeBlock))><pre class=\"mermaid-source\">\(escapeHTML(codeBlock.code))</pre></div>\n"
+            // The HTML parser drops a line break right after `<pre>`, and the diagram's error lines
+            // are counted from its first line, so a leading blank line is written twice.
+            let first = codeBlock.code.unicodeScalars.first
+            let guardBreak = first == "\n" || first == "\r" ? "\n" : ""
+            return "<div class=\"mermaid-block\"\(lineAttribute(codeBlock))><pre class=\"mermaid-source\">\(guardBreak)\(escapeHTML(codeBlock.code))</pre></div>\n"
         }
         let classAttribute = language.isEmpty ? "" : " class=\"language-\(escapeAttribute(language))\""
         return "<pre\(lineAttribute(codeBlock))><code\(classAttribute)>\(escapeHTML(codeBlock.code))</code></pre>\n"
