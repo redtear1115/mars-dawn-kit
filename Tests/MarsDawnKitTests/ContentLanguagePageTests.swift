@@ -71,6 +71,19 @@ struct ContentLanguagePageTests {
         #expect(try await lang(webView) == nil, "another declared language clears it")
     }
 
+    /// kit #315 R4: the preview is `line-break: strict` while it shows a Japanese document, and
+    /// the next update takes that back. The export side is in `KinsokuExportTests`.
+    @Test func theStrictLineBreakRuleFollowsTheUpdates() async throws {
+        let webView = try await loadedPreview()
+        let read = "return getComputedStyle(document.querySelector('#content > p')).lineBreak;"
+        try await push(Self.english, to: webView)
+        #expect(try await js(webView, read) as? String == "auto")
+        try await push(Self.japanese + "\n本文です。\n", to: webView)
+        #expect(try await js(webView, read) as? String == "strict")
+        try await push(Self.english, to: webView)
+        #expect(try await js(webView, read) as? String == "auto")
+    }
+
     /// The fragment that lands is the same as the document's without a marker: same children,
     /// same first-child margin, and no trace of the marker.
     @Test func theMarkerLeavesNoTrace() async throws {
