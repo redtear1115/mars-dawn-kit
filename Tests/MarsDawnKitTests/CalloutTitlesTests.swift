@@ -64,7 +64,13 @@ struct CalloutTitlesTests {
 
     /// The renderer never writes a localized string into the HTML it returns, so what it returns
     /// does not depend on the process's language.
-    @Test(arguments: ["Callouts.swift", "MarkdownRenderer.swift"])
+    @Test(arguments: [
+        "Callouts.swift",
+        "MarkdownRenderer.swift",
+        "HTMLVisitor.swift",
+        "HTMLVisitor+Inlines.swift",
+        "HTMLEscaping.swift",
+    ])
     func theRendererNeverAsksForALocalizedString(_ file: String) throws {
         let text = try Self.source(file)
         #expect(text.count > 2000, "positive fixture: read \(file)")
