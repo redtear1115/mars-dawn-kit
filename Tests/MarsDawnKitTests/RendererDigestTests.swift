@@ -124,9 +124,15 @@ struct RendererDigestTests {
     /// range changed 3 documents (6 renders), every one a `~~x~~` that became `<sub>`: cmark gives
     /// the inlines of a paragraph that began with link reference definitions the wrong line.
     /// That is why `SourceBytes.isSingleTilde` checks both ends of the range.
+    ///
+    /// Retaken for Mermaid error lines (mars-dawn-website#475): a Mermaid fence that starts with a
+    /// blank line now gets one more line break after `<pre class="mermaid-source">`, which the
+    /// HTML parser drops, so the blank line survives. The value before was ce233c6d…a554c7. 4 of
+    /// the 7,996 renders changed, and with that one line break taken back out the digest is the
+    /// old one again.
     @Test func ordinaryOutputMatchesTheDigestBeforeFrontMatter() {
         #expect(Self.digest(documents: 4000, strings: 20000)
-            == "ce233c6d25719ae19d2b86c5ad43b7afb65501964ab57901d203dc9960a554c7")
+            == "48c727f66d888e134f7734743f73f0000cbd9c2556359741e950ab0fe52e029f")
     }
 
     /// The skip has to be exercising something, or the digest above would prove nothing about
