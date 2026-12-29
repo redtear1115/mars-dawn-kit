@@ -326,7 +326,7 @@ struct WaitOptionTests {
     /// resolving targets, folders or the app — so nothing is sent for an out-of-range `--wait`.
     /// (Not `validate()`: ArgumentParser wraps whatever that throws in its own internal
     /// `CommandError`, which loses `WaitRangeFailure`'s own JSON `error` kind behind its generic
-    /// text-only formatting. See the comment on the `--wait` check in `Commands.swift`.)
+    /// text-only formatting. See the comment on the `--wait` check in `OpenCommand.swift`.)
     @Test func outOfRangeIsExitCode64() async throws {
         for value in [31, 100] {
             let code = await exitCodeOfRun(["--wait", "\(value)", "/tmp/x.md"])

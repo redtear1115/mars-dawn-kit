@@ -117,10 +117,11 @@ public final class DocumentExporter: NSObject, WKNavigationDelegate {
         /// `data-line`. Present whenever that's known; absent only when the fence itself has no
         /// `data-line` at all (e.g. a diagram inside a footnote's own text never gets one, #44).
         public let fenceLine: Int?
-        /// The document line **of the error itself**: `fenceLine` plus Mermaid's own line number
-        /// from inside its message, mapped the same way `preview.js`'s
-        /// `mapMermaidLineToDocument` does. Present only when Mermaid's message actually names a
-        /// line (some errors, like an undetected diagram type, don't) *and* `fenceLine` is known.
+        /// The document line **of the error itself**: `fenceLine` plus the line of the diagram's
+        /// source that Mermaid's error points at, worked out by `preview.js` (`mermaidSourceLine`;
+        /// an unclosed bracket or quote is reported where it opens). Present only when Mermaid's
+        /// message actually names a line (some errors, like an undetected diagram type, don't),
+        /// that line traces back to one source line, *and* `fenceLine` is known.
         public let line: Int?
     }
 

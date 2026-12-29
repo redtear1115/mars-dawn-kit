@@ -63,7 +63,7 @@ marsdawn export examples/sample.md -o sample.pdf --theme classic --paper a4
   - `--json` prints `ok`, `output`, `pages`, `diagramErrors` and `diagramErrorDetails` (the same
     failures as `diagramErrors`, in the same order, each as `{message, fenceLine, line}`:
     `fenceLine` is the diagram's own fence line, present whenever known; `line` is the error's own
-    line — `fenceLine` plus Mermaid's line number from its message — present only when Mermaid's
+    line — an unclosed bracket or quote is reported where it opens — present only when Mermaid's
     message names one, which not every error does).
   - It renders on its own: the MarsDawn app does not have to be installed. Only `open` needs the app.
 - `export <file> --format png [-o out.png | folder] [--theme <name> | --theme-file theme.json] [--appearance light|dark] [--width N] [--lines a-b | --heading <text>] [--allow-remote-images] [--breaks] [--force] [--json]`

@@ -465,6 +465,7 @@
       block.classList.remove("stale", "error");
       block.removeAttribute("data-error");
       block.removeAttribute("data-raw-error");
+      block.removeAttribute("data-source-error-line");
       block.querySelector(".mermaid-error")?.remove();
     } catch (err) {
       if (!block.isConnected) return;
@@ -472,11 +473,14 @@
       // visible (unless an older rendering of it is still on screen while editing) and the
       // full message sits under it as ordinary, selectable text (redtear1115/mars-dawn#226).
       const raw = String(err?.message ?? err);
-      const { text: message, docLine } = mapMermaidLineToDocument(raw, block.getAttribute("data-line"));
+      const sourceLine = mermaidSourceLine(source, err, raw);
+      const { text: message, docLine } = mapMermaidLineToDocument(raw, sourceLine, block.getAttribute("data-line"));
       block.classList.add("error");
       // Kept unmapped so `remapMermaidError` can redo the mapping after an edit above this
       // block moves its `data-line`, without re-rendering the diagram.
       block.setAttribute("data-raw-error", raw);
+      if (sourceLine !== null) block.setAttribute("data-source-error-line", String(sourceLine));
+      else block.removeAttribute("data-source-error-line");
       // PDF export reads this back (DocumentExporter.diagramErrors) and keeps it uncapped.
       block.setAttribute("data-error", message);
       let note = block.querySelector(".mermaid-error");
@@ -504,23 +508,120 @@
     return text.length > mermaidErrorMessageLimit ? text.slice(0, mermaidErrorMessageLimit) + "…" : text;
   }
 
-  // Mermaid numbers "line N" in its own message from the diagram's own first content line
-  // (the line right after the opening fence), not the document. The block's own `data-line`
-  // (set by MarkdownRenderer) is the fence's document line, so document line = fence line + N.
-  // Rewriting the number in place keeps Mermaid's own wording ("Parse error on line 5:")
-  // instead of adding new copy; when the fence's line isn't known, or the message doesn't
-  // name a line, the message is returned unchanged and `docLine` is null.
+  // Mermaid numbers "line N" in the text its parser gets, not in the diagram's source: it first
+  // removes the front matter, directives and `%%` comment lines, and some parsers drop blank lines
+  // too. The functions below repeat those steps of the vendored 12.0.0 bundle (`preprocessDiagram`
+  // and the parser wrappers, same regular expressions) and keep the source line of every character
+  // that survives. Check them against the bundle when upgrading it.
+  //
+  // A tracked text is `{ text, lines }`, where `lines[i]` is the source line of `text[i]`.
+  function trackText(text) {
+    const lines = [];
+    let line = 1;
+    for (let i = 0; i < text.length; i++) {
+      lines.push(line);
+      if (text[i] === "\n") line += 1;
+    }
+    return { text, lines };
+  }
+
+  // `String.replace` on a tracked text; `pattern` is global.
+  function replaceTracked({ text, lines }, pattern, replacement) {
+    let out = "";
+    const kept = [];
+    let end = 0;
+    const keep = (from, to) => {
+      out += text.slice(from, to);
+      for (let i = from; i < to; i++) kept.push(lines[i]);
+    };
+    for (const match of text.matchAll(pattern)) {
+      keep(end, match.index);
+      end = match.index + match[0].length;
+      out += replacement;
+      for (let i = 0; i < replacement.length; i++) kept.push(lines[i === 0 ? match.index : end - 1]);
+    }
+    keep(end, text.length);
+    return { text: out, lines: kept };
+  }
+
+  function mermaidParsedText(source) {
+    // cleanupText. It also requotes HTML attributes, which moves no line.
+    const normalized = source.replace(/\r\n?/g, "\n");
+    const type = mermaid.detectType(normalized);
+    let parsed = trackText(normalized);
+    // extractFrontMatter, then removeDirectives.
+    parsed = replaceTracked(parsed, /^([^\S\n\r]*)-{3}\s*[\n\r](.*?)[\n\r]\1-{3}\s*[\n\r]+/gs, "");
+    parsed = replaceTracked(parsed, /%{2}{\s*(?:(\w+)\s*:|(\w+))\s*(?:(\w+)|((?:(?!}%{2}).|\r?\n)*))?\s*(?:}%{2})?/gi, "");
+    // cleanupComments, which AgentFlow parses without.
+    if (type !== "agentflow") {
+      parsed = replaceTracked(parsed, /^\s*%%(?!{)[^\n]+\n?/gm, "");
+      parsed = replaceTracked(parsed, /^\s+/g, "");
+    }
+    // The parser gets one more line break.
+    parsed.lines.push(parsed.lines[parsed.lines.length - 1] ?? 1);
+    parsed.text += "\n";
+    if (["flowchart", "flowchart-v2", "flowchart-elk", "swimlane"].includes(type)) {
+      parsed = replaceTracked(parsed, /}\s*\n/g, "}\n");
+    } else if (type === "agentflow") {
+      parsed = replaceTracked(parsed, /}[^\S\n]*\n/g, "}\n");
+    } else if (type === "sankey") {
+      parsed = replaceTracked(parsed, /^[^\S\n\r]+|[^\S\n\r]+$/g, "");
+      parsed = replaceTracked(parsed, /([\n\r])+/g, "\n");
+      parsed = replaceTracked(parsed, /^\s+/g, "");
+      parsed.text = parsed.text.trimEnd();
+    }
+    return parsed;
+  }
+
+  // The diagram source line (1-based) of the error Mermaid threw, or null when it names no line or
+  // the line can't be traced back to exactly one source line.
+  function mermaidSourceLine(source, err, raw) {
+    const match = /\bline\s+(\d+)\b/i.exec(raw);
+    if (!match) return null;
+    let parsed;
+    try {
+      parsed = mermaidParsedText(source);
+    } catch {
+      return null;
+    }
+    const rows = parsed.text.split("\n");
+    let last = rows.length;
+    while (last > 1 && !rows[last - 1].trim()) last -= 1;
+    // At the end of the input (an unclosed `[`, `|`, `(`, `{`, `"` or block) the message counts
+    // to where the parser ran out, while `loc` starts at the opener: the parser reached the end
+    // (token 1 or "EOF"), or one token ran over everything left.
+    const { token, loc } = err?.hash ?? {};
+    const atEnd = loc && (token === 1 || token === "EOF" || loc.last_line > last);
+    let line = atEnd ? loc.first_line : Number(match[1]);
+    if (!(line >= 1 && line <= rows.length)) return null;
+    // A missing `end` puts the line after the diagram: take its last line instead.
+    line = Math.min(line, last);
+    let start = 0;
+    for (let i = 0; i < line - 1; i++) start += rows[i].length + 1;
+    const origins = new Set();
+    for (let i = 0; i < rows[line - 1].length; i++) {
+      if (/\S/.test(rows[line - 1][i])) origins.add(parsed.lines[start + i]);
+    }
+    // Removing a directive that spans lines can join two source lines into one.
+    if (origins.size > 1) return null;
+    return origins.values().next().value ?? parsed.lines[start] ?? null;
+  }
+
+  // The block's own `data-line` (set by MarkdownRenderer) is the fence's document line, so
+  // document line = fence line + source line. Rewriting the number in place keeps Mermaid's own
+  // wording ("Parse error on line 5:") instead of adding new copy; when the fence's line or the
+  // source line isn't known, the message is returned unchanged and `docLine` is null.
   //
   // `fenceLineAttr` is `block.getAttribute("data-line")`, which is `null` (the attribute is
   // absent, e.g. a fence inside a footnote — MarkdownRenderer never gives one a line) or ""
   // for a genuinely unknown line. `Number(null)` and `Number("")` are both `0`, which passes
   // `Number.isFinite`, so both are treated as "no line" explicitly rather than as line 0
   // (verifier round 1, defect 2).
-  function mapMermaidLineToDocument(raw, fenceLineAttr) {
+  function mapMermaidLineToDocument(raw, sourceLine, fenceLineAttr) {
     const match = /\bline\s+(\d+)\b/i.exec(raw);
     const fenceLine = fenceLineAttr === null || fenceLineAttr === "" ? NaN : Number(fenceLineAttr);
-    if (!match || !Number.isFinite(fenceLine)) return { text: raw, docLine: null };
-    const docLine = fenceLine + Number(match[1]);
+    if (!match || sourceLine === null || !Number.isFinite(fenceLine)) return { text: raw, docLine: null };
+    const docLine = fenceLine + sourceLine;
     const rewritten = match[0].replace(match[1], String(docLine));
     return {
       text: raw.slice(0, match.index) + rewritten + raw.slice(match.index + match[0].length),
@@ -537,7 +638,9 @@
   function remapMermaidError(block) {
     const raw = block.getAttribute("data-raw-error");
     if (raw === null) return;
-    const { text: message, docLine } = mapMermaidLineToDocument(raw, block.getAttribute("data-line"));
+    const sourceLine = block.getAttribute("data-source-error-line");
+    const { text: message, docLine } = mapMermaidLineToDocument(
+      raw, sourceLine === null ? null : Number(sourceLine), block.getAttribute("data-line"));
     block.setAttribute("data-error", message);
     const note = block.querySelector(".mermaid-error");
     if (!note) return;

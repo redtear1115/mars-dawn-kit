@@ -81,8 +81,8 @@ On success it exits 0 and prints one JSON line:
 - `diagramErrors`: One message per Mermaid diagram that failed to render. The PDF is still written.
 - `diagramErrorDetails`: The same failures as `diagramErrors`, in the same order, each as
   `{message, fenceLine, line}`. `fenceLine` is the document line the diagram's fence starts on,
-  present whenever that's known. `line` is the document line of the error itself (`fenceLine` plus
-  Mermaid's own line number from its message), present only when Mermaid's message names a line —
+  present whenever that's known. `line` is the document line of the error itself (an unclosed
+  bracket or quote is reported where it opens), present only when Mermaid's message names a line —
   some errors, like an undetected diagram type, don't. Either can be absent on its own.
 
 If `diagramErrors` isn't empty, the PDF was still written: tell the user which diagrams failed.
