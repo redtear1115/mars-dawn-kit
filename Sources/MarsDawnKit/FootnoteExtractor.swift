@@ -232,13 +232,13 @@ enum FootnoteExtractor {
 
     // MARK: Parsing
 
-    private struct Reference {
+    struct Reference {
         let line: Int, startColumn: Int, endColumn: Int
         /// The definition's label as cmark normalises it (the key), and as written.
         let label: String, originalLabel: String
     }
 
-    private struct Definition {
+    struct Definition {
         let label: String
         let startLine: Int, contentColumn: Int, endLine: Int, endColumn: Int
         /// The last line holding any of it: cmark ends a block at column 0 of the next line.
@@ -269,7 +269,20 @@ enum FootnoteExtractor {
         return result
     }
 
-    private static func scan(_ body: String, lines: [Line], candidates: [String]) -> (references: [Reference], definitions: [Definition], verbatim: [ClosedRange<Int>]) {
+    typealias ScanResult = (references: [Reference], definitions: [Definition], verbatim: [ClosedRange<Int>])
+
+    private static func scan(_ body: String, lines: [Line], candidates: [String]) -> ScanResult {
+        guard let session = ParseSession.current else {
+            return scanUncached(body, lines: lines, candidates: candidates)
+        }
+        return session.footnotes.value(for: body, options: candidates.map { Array($0.utf8) }) {
+            scanUncached(body, lines: lines, candidates: candidates, session: session)
+        }
+    }
+
+    private static func scanUncached(
+        _ body: String, lines: [Line], candidates: [String], session: ParseSession? = nil
+    ) -> ScanResult {
         let bodyLineCount = lines.count
         // The extra paragraph goes after a line break the body may lack, then a blank line.
         let tail = "\n\n" + candidates.map { "[^" + $0 + "]" }.joined(separator: " ") + "\n"
@@ -280,6 +293,7 @@ enum FootnoteExtractor {
         for name in ["table", "strikethrough", "tasklist"] {
             cmark_parser_attach_syntax_extension(parser, cmark_find_syntax_extension(name))
         }
+        session?.counts.footnoteScans += 1
         cmark_parser_feed(parser, source, source.utf8.count)
         guard let root = cmark_parser_finish(parser) else { return ([], [], []) }
         defer { cmark_node_free(root) }

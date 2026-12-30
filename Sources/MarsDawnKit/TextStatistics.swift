@@ -50,18 +50,21 @@ public struct TextStatistics: Sendable, Equatable {
     public init(markdownBody: String) {
         var generator = SystemRandomNumberGenerator()
         let footnotes = FootnoteExtractor.extract(from: markdownBody, using: &generator, placeholders: false)
-        guard let body = Self.readableText(footnotes.markdown, textLines: Self.footnoteMarkerLines(in: markdownBody)) else {
+        let textLines = Self.footnoteMarkerLines(in: markdownBody)
+        guard let body = Self.readableText(footnotes.markdown, textLines: textLines, reuseInSession: true) else {
             self.init(readableText: markdownBody, sourceLines: markdownBody)
             return
         }
-        let notes = (footnotes.notes.map(\.markdown) + footnotes.unreferenced).map { Self.readableText($0) ?? $0 }
+        let notes = (footnotes.notes.map(\.markdown) + footnotes.unreferenced).map {
+            Self.readableText($0, reuseInSession: true) ?? $0
+        }
         self.init(readableText: ([body] + notes).joined(separator: "\n"), sourceLines: markdownBody)
     }
 
     /// What a page shows of `markdown`, or nil when the parsing worker refuses it.
     /// `textLines`: lines of `markdown` the page leaves as text although they read as a marker.
-    private static func readableText(_ markdown: String, textLines: Set<Int> = []) -> String? {
-        MarkdownParsing.withDocument(markdown) { outcome -> String? in
+    private static func readableText(_ markdown: String, textLines: Set<Int> = [], reuseInSession: Bool = false) -> String? {
+        MarkdownParsing.withDocument(markdown, reuseInSession: reuseInSession) { outcome -> String? in
             guard case .document(let document) = outcome else { return nil }
             let containers = Callouts.mayContainContainers(markdown)
             var visitor = ReadableTextVisitor(containers: containers ? Callouts.Source(markdown, mathLines: mathMarkerLines(in: markdown).union(textLines)) : nil)
