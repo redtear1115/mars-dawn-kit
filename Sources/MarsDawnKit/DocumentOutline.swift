@@ -66,7 +66,7 @@ public struct DocumentOutline: Sendable, Equatable {
     /// plain values — come back. Over any budget, there are no headings.
     private static func parseHeadings(_ markdownBody: String, lineOffset: Int) -> [Heading] {
         guard !markdownBody.isEmpty else { return [] }
-        return MarkdownParsing.withDocument(markdownBody) { outcome -> [Heading] in
+        return MarkdownParsing.withDocument(markdownBody, reuseInSession: true) { outcome -> [Heading] in
             guard case .document(let document) = outcome else { return [] }
 
             var result: [Heading] = []

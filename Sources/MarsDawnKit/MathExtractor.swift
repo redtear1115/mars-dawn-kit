@@ -150,8 +150,15 @@ public enum MathExtractor {
         let isBlock: Bool
     }
 
-    /// Extracts math using a fresh 64-bit nonce from `SystemRandomNumberGenerator`.
+    /// Extracts math using a 64-bit nonce from `SystemRandomNumberGenerator`.
     public static func extract(from body: String) -> Extraction {
+        if let session = ParseSession.current {
+            return session.math.value(for: body, options: false) { extractWithRandomNonce(from: body) }
+        }
+        return extractWithRandomNonce(from: body)
+    }
+
+    private static func extractWithRandomNonce(from body: String) -> Extraction {
         var generator = SystemRandomNumberGenerator()
         return extract(from: body, using: &generator)
     }
@@ -175,7 +182,7 @@ public enum MathExtractor {
         }
         // The whole run happens inside one worker body: the document and every node stay
         // there, and only the rewritten source and the expressions come back.
-        let rewritten = MarkdownParsing.withDocument(body) { outcome -> (String, [Expression], Int) in
+        let rewritten = MarkdownParsing.withDocument(body, reuseInSession: true) { outcome -> (String, [Expression], Int) in
             guard case .document(let document) = outcome else { return (body, [], 0) }
             var engine = MathExtractionEngine(body: body, nonce: nonce)
             let (markdown, expressions) = engine.run(document)

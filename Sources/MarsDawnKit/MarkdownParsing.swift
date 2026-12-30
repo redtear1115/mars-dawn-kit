@@ -163,10 +163,28 @@ public enum MarkdownParsing {
     /// `withDocument` calls inside `body` see `isOnWorker` and run inline, so the whole
     /// sequence takes one slot between them and the caller's thread is never blocked.
     ///
-    /// Returns `nil` only if the task was cancelled before the body started. Getting onto the
-    /// worker parses an empty source, whose outcome is discarded.
+    /// Returns `nil` only if the task was cancelled before the body started.
     static func onWorker<T: Sendable>(_ body: @escaping @Sendable () -> T) async -> T? {
-        await withDocument("") { _ in body() }
+        await onWorker(gate: sharedGate, body)
+    }
+
+    /// Runs the whole body in one worker slot, blocking the caller if it is off-worker.
+    static func onWorker<T: Sendable>(_ body: @escaping @Sendable () -> T) -> T {
+        onWorker(gate: sharedGate, body)
+    }
+
+    static func withDocument<T: Sendable>(
+        _ source: String,
+        options: ParseLimits = .default,
+        reuseInSession: Bool,
+        _ body: @escaping @Sendable (ParseOutcome) -> T
+    ) -> T {
+        if reuseInSession, let session = ParseSession.current {
+            return body(session.documents.value(for: source, options: options) {
+                parseChecked(source, limits: options)
+            })
+        }
+        return withDocument(source, options: options, gate: sharedGate, body)
     }
 
     // MARK: Internals
@@ -178,15 +196,21 @@ public enum MarkdownParsing {
         stackSize: Int = workerStackSize,
         _ body: @escaping @Sendable (ParseOutcome) -> T
     ) -> T {
-        if isOnWorker {
-            return parseAndRun(source, options, body)
-        }
+        onWorker(gate: gate, stackSize: stackSize) { parseAndRun(source, options, body) }
+    }
+
+    private static func onWorker<T: Sendable>(
+        gate: WorkerGate,
+        stackSize: Int = workerStackSize,
+        _ body: @escaping @Sendable () -> T
+    ) -> T {
+        if isOnWorker { return body() }
         let qos = callerQualityOfService(qos_class_self())
         gate.acquireBlocking()
         let result = OSAllocatedUnfairLock<T?>(initialState: nil)
         let done = DispatchSemaphore(value: 0)
         startWorker(qos: qos, stackSize: stackSize) {
-            let value = parseAndRun(source, options, body)
+            let value = body()
             result.withLock { $0 = value }
             gate.release()
             done.signal()
@@ -204,6 +228,13 @@ public enum MarkdownParsing {
         gate: WorkerGate,
         _ body: @escaping @Sendable (ParseOutcome) -> T
     ) async -> T? {
+        await onWorker(gate: gate) { parseAndRun(source, options, body) }
+    }
+
+    private static func onWorker<T: Sendable>(
+        gate: WorkerGate,
+        _ body: @escaping @Sendable () -> T
+    ) async -> T? {
         let qos = callerQualityOfService(Task.currentPriority)
         let ticket = gate.register()
         return await withTaskCancellationHandler {
@@ -215,7 +246,7 @@ public enum MarkdownParsing {
                     ticket,
                     start: {
                         startWorker(qos: qos) {
-                            let value = parseAndRun(source, options, body)
+                            let value = body()
                             gate.release()
                             continuation.resume(returning: value)
                         }
@@ -257,6 +288,7 @@ public enum MarkdownParsing {
         case .tooDeep(let depth):
             return .tooDeep(depth: depth)
         case .accept:
+            ParseSession.current?.counts.documentBuilds += 1
             return .document(Document(parsing: source))
         }
     }
@@ -290,6 +322,7 @@ public enum MarkdownParsing {
             return .tooComplexTables
         }
         let budget = earlyStop ? limits.maxNodes : nil
+        ParseSession.current?.counts.preScans += 1
         switch CMarkDepthScan.scan(source, stopAbove: budget, chunkSize: chunkSize) {
         case .stoppedEarly(let checkpoint, let bound):
             return .tooComplexEarly(checkpoint: checkpoint, bound: bound)
@@ -338,6 +371,69 @@ private let workerKey: pthread_key_t = {
     precondition(status == 0, "pthread_key_create failed: \(status)")
     return key
 }()
+
+/// The caches live only for the duration of a worker body.
+final class ParseSession {
+    struct Counts: Sendable, Equatable {
+        var preScans = 0
+        var documentBuilds = 0
+        var footnoteScans = 0
+    }
+
+    final class Cache<Options: Equatable, Value> {
+        private var entries: [[UInt8]: [(options: Options, value: Value)]] = [:]
+        private let reuse: Bool
+
+        init(reuse: Bool) {
+            self.reuse = reuse
+        }
+
+        func value(for source: String, options: Options, build: () -> Value) -> Value {
+            guard reuse else { return build() }
+            let key = Array(source.utf8)
+            if let entry = entries[key]?.first(where: { $0.options == options }) {
+                return entry.value
+            }
+            let value = build()
+            entries[key, default: []].append((options, value))
+            return value
+        }
+    }
+
+    private static let key: pthread_key_t = {
+        var key = pthread_key_t()
+        let status = pthread_key_create(&key, nil)
+        precondition(status == 0, "pthread_key_create failed: \(status)")
+        return key
+    }()
+
+    static var current: ParseSession? {
+        pthread_getspecific(key).map { Unmanaged<ParseSession>.fromOpaque($0).takeUnretainedValue() }
+    }
+
+    let documents: Cache<ParseLimits, ParseOutcome>
+    let math: Cache<Bool, MathExtractor.Extraction>
+    let footnotes: Cache<[[UInt8]], FootnoteExtractor.ScanResult>
+    var counts = Counts()
+
+    private init(reuse: Bool) {
+        documents = Cache(reuse: reuse)
+        math = Cache(reuse: reuse)
+        footnotes = Cache(reuse: reuse)
+    }
+
+    static func withSession<T: Sendable>(reuse: Bool = true, _ body: () -> T) -> (T, Counts) {
+        precondition(MarkdownParsing.isOnWorker)
+        let session = ParseSession(reuse: reuse)
+        let previous = pthread_getspecific(key)
+        precondition(pthread_setspecific(key, Unmanaged.passUnretained(session).toOpaque()) == 0)
+        defer {
+            precondition(pthread_setspecific(key, previous) == 0)
+            withExtendedLifetime(session) {}
+        }
+        return (body(), session.counts)
+    }
+}
 
 // MARK: - Depth pre-scan
 

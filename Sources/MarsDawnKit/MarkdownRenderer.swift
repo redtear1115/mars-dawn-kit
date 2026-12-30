@@ -119,7 +119,7 @@ public enum MarkdownRenderer {
         var extractFootnotes = true
         while true {
             let split = SplitSource(markdown, options: options, extractMath: extractMath, extractFootnotes: extractFootnotes)
-            let result = MarkdownParsing.withDocument(split.parsedBody, options: options.parseLimits) { outcome in
+            let result = MarkdownParsing.withDocument(split.parsedBody, options: options.parseLimits, reuseInSession: true) { outcome in
                 renderResult(outcome, split: split, options: options)
             }
             // Defence in depth (#187): a placeholder the parse split apart is never expanded, so its
@@ -297,7 +297,7 @@ public enum MarkdownRenderer {
     /// One note's Markdown as HTML, with `appending` (its backlinks) inside its last paragraph.
     /// A note too deep or too large for the renderer is its escaped text, like the body.
     private static func noteHTML(_ markdown: String, split: SplitSource, options: Options, appending: String) -> String {
-        let rendered = MarkdownParsing.withDocument(markdown, options: options.parseLimits) { outcome -> String in
+        let rendered = MarkdownParsing.withDocument(markdown, options: options.parseLimits, reuseInSession: true) { outcome -> String in
             guard case .document(let document) = outcome else {
                 return "<p>" + escapeHTML(markdown) + "</p>\n"
             }

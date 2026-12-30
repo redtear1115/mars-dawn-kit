@@ -133,7 +133,7 @@ struct MathExtractionEngine {
             steps += buildSteps
             let round = active
             // Nested: already on the worker, so this parse runs inline there.
-            let checked = MarkdownParsing.withDocument(markdown) { outcome -> (Set<Int>, Int)? in
+            let checked = MarkdownParsing.withDocument(markdown, reuseInSession: true) { outcome -> (Set<Int>, Int)? in
                 guard case .document(let rewritten) = outcome else { return nil }
                 return checker.check(rewritten, active: round, order: order, originalBlocks: originalBlocks)
             }
