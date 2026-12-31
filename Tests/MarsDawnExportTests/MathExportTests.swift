@@ -67,16 +67,15 @@ struct MathExportTests {
             + #"<span class="math-inline">{x</span>\#(many)</p>"#
         _ = try await webView.evaluateJavaScript(PreviewWebView.updateScript(html: html, lineCount: 1))
 
-        // KaTeX loads on demand for this update, so the exporter's wait finishes once every
-        // expression has been rendered, marked as an error, or skipped.
-        try await exporter.waitForContent(until: .now + .seconds(20))
-
-        // The same check `waitForContent` polls is now true.
+        // The same script `waitForContent` polls. It has to be true already, and stay true.
         let ready = try await webView.callAsyncJavaScript("""
         const mathReady = document.querySelectorAll(".math-inline:not(.math-done), .math-block:not(.math-done)").length === 0;
         return mathReady;
         """, contentWorld: .page) as? Bool
         #expect(ready == true)
+
+        // And the exporter's own wait returns rather than timing out.
+        try await exporter.waitForContent(until: .now + .seconds(20))
 
         let skipped = try await webView.evaluateJavaScript(
             #"document.querySelectorAll(".math-skipped").length"#
@@ -151,8 +150,26 @@ struct MathExportTests {
         #expect(state.hasSuffix("|1"))
     }
 
-    /// On-demand loading of both KaTeX and highlight.js settles before `prepare` returns, so the
-    /// prepared export page already has rendered math and highlighted code spans.
+    /// The export page has KaTeX and highlight.js from the start, even for a document that needs
+    /// neither: loading them late changed the text order between two exports on macOS 26, so the
+    /// exporter opts out of the preview's on-demand loading (mars-dawn#805).
+    @Test func theExportPageLoadsKatexAndHighlightJSWithThePage() async throws {
+        let exporter = DocumentExporter(baseDirectory: nil, allowRemoteImages: false)
+        try await exporter.prepare(markdown: "# Plain\n\nNo math and no code.", theme: .dawn)
+
+        let state = try await exporter.webView.evaluateJavaScript("""
+        [
+          document.querySelectorAll('script[src="vendor/katex.min.js"]').length,
+          document.querySelectorAll('script[src="vendor/highlight.min.js"]').length,
+          document.querySelectorAll('link[href="vendor/katex.min.css"]').length,
+          typeof window.katex,
+          typeof window.hljs,
+        ].join("|")
+        """) as? String
+        #expect(state == "1|1|1|object|object")
+    }
+
+    /// Math and highlighted code are both in the page `prepare` leaves to be printed.
     @Test func thePreparedExportPageRendersBothMathAndHighlightedCode() async throws {
         let markdown = """
         # Mixed
@@ -167,29 +184,16 @@ struct MathExportTests {
         """
         let exporter = DocumentExporter(baseDirectory: nil, allowRemoteImages: false)
         try await exporter.prepare(markdown: markdown, theme: .dawn)
-        let webView = exporter.webView
 
-        let state = try #require(try await webView.evaluateJavaScript("""
-        (() => {
-          const content = document.getElementById("content");
-          const root = document.documentElement;
-          return JSON.stringify({
-            katex: content.querySelectorAll(".math-inline .katex").length,
-            highlightedCode: content.querySelectorAll("pre > code.hljs").length,
-            highlightSpans: content.querySelectorAll("pre > code.hljs span[class*='hljs-']").length,
-            katexLoading: root.classList.contains("katex-loading"),
-            hljsLoading: root.classList.contains("hljs-loading"),
-            fonts: document.fonts.status,
-          });
-        })()
-        """) as? String)
-        let page = try JSONDecoder().decode(MixedPageState.self, from: Data(state.utf8))
-        #expect(page.katex == 1)
-        #expect(page.highlightedCode == 1)
-        #expect(page.highlightSpans > 0)
-        #expect(!page.katexLoading)
-        #expect(!page.hljsLoading)
-        #expect(page.fonts == "loaded")
+        let state = try await exporter.webView.evaluateJavaScript("""
+        [
+          document.querySelectorAll("#content .math-inline .katex").length,
+          document.querySelectorAll("#content pre > code.hljs").length,
+          document.querySelectorAll("#content pre > code.hljs span[class*='hljs-']").length > 0,
+          document.fonts.status,
+        ].join("|")
+        """) as? String
+        #expect(state == "1|1|true|loaded")
     }
 
     private struct PageState: Decodable {
@@ -197,15 +201,6 @@ struct MathExportTests {
         let block: Int
         let pending: Int
         let dollars: Bool
-        let fonts: String
-    }
-
-    private struct MixedPageState: Decodable {
-        let katex: Int
-        let highlightedCode: Int
-        let highlightSpans: Int
-        let katexLoading: Bool
-        let hljsLoading: Bool
         let fonts: String
     }
 }

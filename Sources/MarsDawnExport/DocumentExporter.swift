@@ -100,7 +100,9 @@ public final class DocumentExporter: NSObject, WKNavigationDelegate {
         self.allowRemoteImages = allowRemoteImages
         self.layout = layout
         self.details = details
-        let configuration = PreviewWebView.makeConfiguration(assets: assets)
+        // KaTeX and highlight.js load with the page here, so the printed text doesn't depend on
+        // when they arrive (mars-dawn#805).
+        let configuration = PreviewWebView.makeConfiguration(assets: assets, loadsLibrariesOnDemand: false)
         configuration.preferences.shouldPrintBackgrounds = true
         webView = PreviewWKWebView(frame: NSRect(x: 0, y: 0, width: width, height: 1000), configuration: configuration)
         webView.appearance = NSAppearance(named: .aqua)
@@ -489,18 +491,16 @@ public final class DocumentExporter: NSObject, WKNavigationDelegate {
         // source with a note); "stale" means an older diagram is still shown.
         // Math settles as "math-done", which preview.js sets whether KaTeX rendered the
         // expression, showed an error for it or skipped it for being too long or too numerous.
-        // KaTeX and highlight.js load on demand inside the update's `pendingWork`, which
-        // `awaitDiagramsIdle` awaits first; requiring neither loading class ensures the final
-        // readiness pass never slips past an in-flight load.
+        // So this waits for every expression to have been dealt with and can't hang on one.
+        // KaTeX renders synchronously inside the same update, so in practice this is already
+        // true at the first poll; no new timer, just one more term in the same readiness pass.
         // The KaTeX fonts are covered by the `document.fonts` check like any other font.
         let script = """
-        const root = document.documentElement;
-        const librariesReady = !root.classList.contains("katex-loading") && !root.classList.contains("hljs-loading");
         const diagramsReady = [...document.querySelectorAll(".mermaid-block")]
           .every((b) => (b.classList.contains("rendered") || b.classList.contains("error") || b.classList.contains("skipped")) && !b.classList.contains("stale"));
         const mathReady = document.querySelectorAll(".math-inline:not(.math-done), .math-block:not(.math-done)").length === 0;
         const imagesReady = [...document.images].every((img) => img.complete);
-        return librariesReady && diagramsReady && mathReady && imagesReady && document.fonts.status === "loaded";
+        return diagramsReady && mathReady && imagesReady && document.fonts.status === "loaded";
         """
         let signpost = Self.signposter.beginInterval("waitForContent", id: Self.signposter.makeSignpostID())
         var polls = 0

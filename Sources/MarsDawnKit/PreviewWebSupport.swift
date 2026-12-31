@@ -323,8 +323,22 @@ public enum PreviewWebView {
     public nonisolated static let assetAccessHandlerName = "assetAccess"
 
     public static func makeConfiguration(assets: DocumentAssetSchemeHandler? = nil) -> WKWebViewConfiguration {
+        makeConfiguration(assets: assets, loadsLibrariesOnDemand: nil)
+    }
+
+    /// `loadsLibrariesOnDemand: false` has KaTeX and highlight.js in the page from the start,
+    /// whatever the rollback switch says (`nil` follows the switch). PDF export passes `false`: it
+    /// has no first paint to speed up, and on macOS 26 a late load changed the text order between
+    /// two exports of the same document (mars-dawn#805).
+    package static func makeConfiguration(
+        assets: DocumentAssetSchemeHandler?,
+        loadsLibrariesOnDemand: Bool?
+    ) -> WKWebViewConfiguration {
         let configuration = WKWebViewConfiguration()
-        configuration.setURLSchemeHandler(PreviewSchemeHandler(), forURLScheme: PreviewSchemeHandler.scheme)
+        let pages = PreviewSchemeHandler(
+            rootURL: PreviewSchemeHandler.bundledRootURL, loadsLibrariesOnDemand: loadsLibrariesOnDemand
+        )
+        configuration.setURLSchemeHandler(pages, forURLScheme: PreviewSchemeHandler.scheme)
         if let assets {
             configuration.setURLSchemeHandler(assets, forURLScheme: DocumentAssetSchemeHandler.scheme)
         }
