@@ -30,9 +30,16 @@ struct HTMLVisitor: MarkupVisitor {
     private var trims: [Callouts.Position: Int] = [:]
     /// Set while a callout or spoiler title is written: raw HTML in it is escaped as text (#300).
     private(set) var escapingInlineHTML = false
+    /// When true, records each top-level document unit and writes its lines as `LinePlaceholder`s.
+    let blockMode: Bool
+    /// Start line of the top-level document unit currently being rendered (in block mode).
+    private var currentUnitStartLine: Int?
+    /// Top-level body units collected while visiting a `Document` in block mode.
+    private(set) var units: [MarkdownRenderer.RenderedUnit] = []
 
     init(options: MarkdownRenderer.Options, lineOffset: Int, math: MathExtractor.Extraction,
-         footnotes: FootnoteExtraction, source: String, escapes: EscapeMap = .none, inNote: Bool = false) {
+         footnotes: FootnoteExtraction, source: String, escapes: EscapeMap = .none, inNote: Bool = false,
+         blockMode: Bool = false) {
         self.options = options
         self.source = SourceBytes(source)
         containers = Callouts.mayContainContainers(source)
@@ -42,6 +49,7 @@ struct HTMLVisitor: MarkupVisitor {
         self.math = math
         self.footnotes = footnotes
         self.inNote = inNote
+        self.blockMode = blockMode
     }
 
     /// The children of a block container (the document, a block quote or a list item).
@@ -57,12 +65,15 @@ struct HTMLVisitor: MarkupVisitor {
     /// never rendered recursively.
     private mutating func visitBlockChildren(_ markup: any Markup) -> String {
         let children = Array(markup.children)
+        let collectUnits = blockMode && markup is Document
         if containers, let events = Callouts.events(for: children.map { Callouts.Block($0) }, source: calloutSource) {
-            return renderEvents(events)
+            return renderEvents(events, isDocument: collectUnits)
         }
         guard children.contains(where: { $0 is HTMLBlock }) else {
             var html = ""
-            for child in children { html += visit(child) }
+            for child in children {
+                html += collectUnits ? renderDocumentUnit(child) : visit(child)
+            }
             return html
         }
         var depths: [Int] = []
@@ -77,23 +88,40 @@ struct HTMLVisitor: MarkupVisitor {
         var index = 0
         while index < children.count {
             guard let group = groups.first, group.lowerBound == index else {
-                html += visit(children[index])
+                html += collectUnits ? renderDocumentUnit(children[index]) : visit(children[index])
                 index += 1
                 continue
             }
             groups = groups.dropFirst()
-            html += "<div class=\"html-block\"\(lineAttribute(children[index]))>"
+            let startLine = sourceStartLine(children[index])
+            if collectUnits { currentUnitStartLine = startLine }
+            var groupHTML = "<div class=\"html-block\"\(lineAttribute(children[index]))>"
             for child in children[group] {
                 if let block = child as? HTMLBlock {
-                    html += neutralizingLinkTags(block.rawHTML)
+                    groupHTML += neutralizingLinkTags(block.rawHTML)
                 } else {
-                    html += visit(child)
+                    groupHTML += visit(child)
                 }
             }
-            html += "</div>\n"
+            groupHTML += "</div>\n"
+            if collectUnits {
+                units.append(MarkdownRenderer.RenderedUnit(kind: .html, startLine: startLine, html: groupHTML))
+            }
+            html += groupHTML
             index = group.upperBound + 1
         }
         return html
+    }
+
+    /// Renders one plain top-level child of `Document` as a block-mode unit.
+    private mutating func renderDocumentUnit(_ child: any Markup) -> String {
+        let startLine = sourceStartLine(child)
+        currentUnitStartLine = startLine
+        let tocBefore = tocRendered
+        let unitHTML = visit(child)
+        let kind = unitKind(for: child, becameTOC: !tocBefore && tocRendered)
+        units.append(MarkdownRenderer.RenderedUnit(kind: kind, startLine: startLine, html: unitHTML))
+        return unitHTML
     }
 
     // MARK: Callouts (#135)
@@ -141,7 +169,7 @@ struct HTMLVisitor: MarkupVisitor {
     ///
     /// A `<details>` run (#414) is grouped within the container it stands in, as `visitBlockChildren`
     /// does for a container without markers.
-    private mutating func renderEvents(_ events: [Callouts.Event]) -> String {
+    private mutating func renderEvents(_ events: [Callouts.Event], isDocument: Bool = false) -> String {
         // The `<details>` groups of each frame (the container, then each callout inside it).
         var groupEnd: [Int: Int] = [:]
         var inGroup = Set<Int>()
@@ -176,33 +204,119 @@ struct HTMLVisitor: MarkupVisitor {
         var html = ""
         var spoilers: [Bool] = []
         var groupEnds: [Int] = []
+        var unitHTML = ""
+        var unitStartLine: Int?
+        var unitKind: BlockModel.Kind = .other
+        var unitTOCBefore = false
+        var unitBlockNode: (any Markup)?
+        var inUnit = false
+
         for (index, event) in events.enumerated() {
+            if isDocument, !inUnit {
+                inUnit = true
+                unitHTML = ""
+                unitTOCBefore = tocRendered
+                unitBlockNode = nil
+                if groupEnd[index] != nil, case .content(let block, _) = event {
+                    unitStartLine = sourceStartLine(block.node)
+                    unitKind = .html
+                } else {
+                    switch event {
+                    case .content(let block, _):
+                        unitStartLine = firstSourceLine(of: block).map { $0 + lineOffset }
+                        unitBlockNode = block.node
+                        unitKind = .other
+                    case .open(let opening):
+                        unitStartLine = openingLine(opening).map { $0 + lineOffset }
+                        unitKind = .callout
+                    case .close:
+                        unitStartLine = nil
+                        unitKind = .other
+                    }
+                }
+                currentUnitStartLine = unitStartLine
+            }
+
+            var piece = ""
             if let end = groupEnd[index], case .content(let block, _) = event {
                 groupEnds.append(end)
-                html += "<div class=\"html-block\"\(lineAttribute(block.node))>"
+                piece += "<div class=\"html-block\"\(lineAttribute(block.node))>"
             }
             switch event {
             case .content(let block, let trim):
                 if inGroup.contains(index), let raw = block.node as? HTMLBlock, block.inline == nil {
-                    html += neutralizingLinkTags(raw.rawHTML)
+                    piece += neutralizingLinkTags(raw.rawHTML)
                 } else {
-                    html += contentHTML(block, trim: trim, bare: spoilers.isEmpty)
+                    piece += contentHTML(block, trim: trim, bare: spoilers.isEmpty)
                 }
             case .open(let opening):
-                html += calloutOpening(opening)
+                piece += calloutOpening(opening)
                 if case .spoiler = opening { spoilers.append(true) } else { spoilers.append(false) }
                 // Whatever stands in a callout is a block of its own, even in a tight list.
                 tightListStack.append(false)
             case .close:
                 tightListStack.removeLast()
-                html += spoilers.removeLast() ? "</details>\n" : "</div>\n"
+                piece += spoilers.removeLast() ? "</details>\n" : "</div>\n"
             }
             while groupEnds.last == index {
                 groupEnds.removeLast()
-                html += "</div>\n"
+                piece += "</div>\n"
+            }
+
+            if isDocument {
+                unitHTML += piece
+                if spoilers.isEmpty, groupEnds.isEmpty {
+                    let kind = unitBlockNode.map { self.unitKind(for: $0, becameTOC: !unitTOCBefore && tocRendered) } ?? unitKind
+                    units.append(MarkdownRenderer.RenderedUnit(kind: kind, startLine: unitStartLine, html: unitHTML))
+                    html += unitHTML
+                    inUnit = false
+                }
+            } else {
+                html += piece
             }
         }
+        if isDocument, inUnit {
+            let kind = unitBlockNode.map { self.unitKind(for: $0, becameTOC: !unitTOCBefore && tocRendered) } ?? unitKind
+            units.append(MarkdownRenderer.RenderedUnit(kind: kind, startLine: unitStartLine, html: unitHTML))
+            html += unitHTML
+        }
         return html
+    }
+
+    /// The 1-based file line where `markup` starts.
+    private func sourceStartLine(_ markup: any Markup) -> Int? {
+        markup.range.map { $0.lowerBound.line + lineOffset }
+    }
+
+    private func firstSourceLine(of block: Callouts.Block) -> Int? {
+        if let range = block.inline {
+            return block.inlines[range].first?.range?.lowerBound.line
+        }
+        return block.node.range?.lowerBound.line
+    }
+
+    private func openingLine(_ opening: Callouts.Opening) -> Int? {
+        switch opening {
+        case .callout(_, _, let line), .spoiler(_, _, let line):
+            return line
+        }
+    }
+
+    private func unitKind(for node: any Markup, becameTOC: Bool) -> BlockModel.Kind {
+        switch node {
+        case is Heading: return .heading
+        case is Paragraph: return becameTOC ? .tableOfContents : .paragraph
+        case let codeBlock as CodeBlock:
+            if MathExtractor.isMathFence(language: codeBlock.language) { return .math }
+            return codeBlockLanguage(codeBlock).lowercased() == "mermaid" ? .mermaid : .codeBlock
+        case is Table: return .table
+        case is UnorderedList, is OrderedList: return .list
+        case let blockQuote as BlockQuote:
+            return Callouts.alert(in: blockQuote) != nil ? .callout : .blockQuote
+        case is HTMLBlock: return .html
+        case is ThematicBreak: return .thematicBreak
+        default: return .other
+        }
     }
 
     /// One block of a container, or the part of a paragraph between two markers.
@@ -219,7 +333,11 @@ struct HTMLVisitor: MarkupVisitor {
 
     private func lineAttribute(line: Int?) -> String {
         guard !inNote, let line else { return "" }
-        return " data-line=\"\(line + lineOffset)\""
+        let absolute = line + lineOffset
+        if blockMode {
+            return LinePlaceholder.attribute(absolute - (currentUnitStartLine ?? 0))
+        }
+        return " data-line=\"\(absolute)\""
     }
 
     // MARK: Blocks
@@ -368,6 +486,15 @@ struct HTMLVisitor: MarkupVisitor {
         return "<blockquote\(lineAttribute(blockQuote))>\n\(visitBlockChildren(blockQuote))</blockquote>\n"
     }
 
+    private func codeBlockLanguage(_ codeBlock: CodeBlock) -> String {
+        codeBlock.language?
+            .split(whereSeparator: \.isWhitespace).first
+            .map(String.init)?
+            // HackMD suffixes (`js=`, `js=101`, `js!`, `js=+`) follow the language; none is rendered.
+            .prefix { $0 != "=" && $0 != "!" }
+            .filter { $0.isLetter || $0.isNumber || "_+#.-".contains($0) } ?? ""
+    }
+
     mutating func visitCodeBlock(_ codeBlock: CodeBlock) -> String {
         // Before the language is cleaned up: a rewritten `$$` block carries its placeholder in
         // the info string, which the clean-up would strip.
@@ -375,12 +502,7 @@ struct HTMLVisitor: MarkupVisitor {
             let tex = math.tex(forMathFence: codeBlock.language, code: codeBlock.code)
             return MarkdownRenderer.mathHTML(tex: tex, display: true, lineAttribute: lineAttribute(codeBlock))
         }
-        let language = codeBlock.language?
-            .split(whereSeparator: \.isWhitespace).first
-            .map(String.init)?
-            // HackMD suffixes (`js=`, `js=101`, `js!`, `js=+`) follow the language; none is rendered.
-            .prefix { $0 != "=" && $0 != "!" }
-            .filter { $0.isLetter || $0.isNumber || "_+#.-".contains($0) } ?? ""
+        let language = codeBlockLanguage(codeBlock)
 
         if language.lowercased() == "mermaid" {
             // The HTML parser drops a line break right after `<pre>`, and the diagram's error lines

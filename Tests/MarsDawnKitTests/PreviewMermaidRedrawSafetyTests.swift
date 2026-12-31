@@ -46,6 +46,24 @@ struct PreviewMermaidRedrawSafetyTests {
         return try await markerCount(in: webView)
     }
 
+    /// The same edit through `updateBlocks` (kit #806 S1): the first block is replaced by a patch.
+    static func runBlockEditPath(_ copy: PreviewPageCopy) async throws -> Int {
+        let webView = try await loadSecurityPreview(configuration: copy.makeConfiguration())
+        for (base, html) in [(0, markerBlock), (1, otherBlock)] {
+            let applied = try await webView.callAsyncJavaScript(
+                """
+                return MarsDawn.updateBlocks({ base: base || null, revision: base + 1, language: null, lines: 4,
+                  ops: [{ id: base + 1, line: 1, html: html }] });
+                """,
+                arguments: ["base": base, "html": html], contentWorld: .page
+            ) as? Bool
+            #expect(applied == true)
+            _ = try? await webView.callAsyncJavaScript("return await MarsDawn.idle();", contentWorld: .page)
+        }
+        try await settleRender(webView)
+        return try await markerCount(in: webView)
+    }
+
     /// Theme/appearance redraw path (a): a theme switch redraws every diagram in place.
     static func runThemePath(_ copy: PreviewPageCopy) async throws -> Int {
         let webView = try await loadSecurityPreview(configuration: copy.makeConfiguration())
@@ -65,6 +83,15 @@ struct PreviewMermaidRedrawSafetyTests {
     @Test func themeRedrawNeverCopiesSuppliedOutput() async throws {
         let copy = try PreviewPageCopy(); defer { copy.cleanUp() }
         #expect(try await Self.runThemePath(copy) == 0)
+    }
+
+    @Test func blockPatchNeverCopiesSuppliedOutput() async throws {
+        let copy = try PreviewPageCopy(); defer { copy.cleanUp() }
+        #expect(try await Self.runBlockEditPath(copy) == 0)
+
+        let control = try PreviewPageCopy(); defer { control.cleanUp() }
+        try control.revertMermaidReadback(.update)
+        #expect(try await Self.runBlockEditPath(control) >= 1, "control: block path shares the read-back")
     }
 
     // MARK: S0 controls — restoring the read-back makes the marker reappear.

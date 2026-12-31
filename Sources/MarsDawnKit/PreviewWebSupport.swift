@@ -293,11 +293,45 @@ public enum PreviewWebView {
     /// `lineCount` lets scroll sync map the document's end. `calloutTitles` are the default titles
     /// of callouts (#135); `nil` takes the process's preferred languages (`CalloutTitles.preferred()`).
     public nonisolated static func updateScript(html: String, lineCount: Int = 0, calloutTitles: CalloutTitles? = nil) -> String {
-        // The labels' wording travels with every update, so each host (app, Quick Look, export)
-        // shows the kit's own localization without a separate call.
-        let titles = (calloutTitles ?? .preferred()).labelsObject
-        return "window.MarsDawn && MarsDawn.setLabels({ diagramLimitNote: \(jsonStringLiteral(diagramLimitNoteLabel)), calloutTitles: \(titles), fold: \(foldLabelsObject) }); "
+        setLabelsPrefix(calloutTitles: calloutTitles)
             + "window.MarsDawn && MarsDawn.update(\(jsonStringLiteral(html)), \(lineCount));"
+    }
+
+    /// Script evaluating to `true` when the page took the update, `false` when it could not (call again with previous: nil).
+    public nonisolated static func blockUpdateScript(model: BlockModel, previous: BlockModel?, calloutTitles: CalloutTitles? = nil) -> String {
+        let prefix = setLabelsPrefix(calloutTitles: calloutTitles)
+        if model.fullUpdateReason != nil {
+            return prefix + "(window.MarsDawn ? (MarsDawn.update(\(jsonStringLiteral(model.html)), \(model.lineCount)), true) : false);"
+        }
+        let patch = model.patch(from: previous)
+        let ops: [Any] = patch.operations.map { op in
+            switch op {
+            case .keep(let from, let count, let lineDelta):
+                return [from, count, lineDelta]
+            case .insert(let block):
+                return [
+                    "id": block.id,
+                    "line": block.startLine.map { $0 as Any } ?? NSNull(),
+                    "html": block.template,
+                ] as [String: Any]
+            }
+        }
+        let payload: [String: Any] = [
+            "base": patch.baseRevision.map { $0 as Any } ?? NSNull(),
+            "revision": patch.revision,
+            "language": patch.language.map { $0 as Any } ?? NSNull(),
+            "lines": patch.lineCount,
+            "ops": ops,
+        ]
+        return prefix + "Boolean(window.MarsDawn && MarsDawn.updateBlocks && MarsDawn.updateBlocks(\(encodedJSON(payload, options: [.sortedKeys]))));"
+    }
+
+    /// The labels' wording travels with every update, so each host (app, Quick Look, export)
+    /// shows the kit's own localization without a separate call.
+    private nonisolated static func setLabelsPrefix(calloutTitles: CalloutTitles?) -> String {
+        let titles = (calloutTitles ?? .preferred()).labelsObject
+        return "window.MarsDawn && MarsDawn.setLabels({ diagramLimitNote: \(jsonStringLiteral(diagramLimitNoteLabel)), "
+            + "calloutTitles: \(titles), fold: \(foldLabelsObject) }); "
     }
 
     /// Note shown under a Mermaid diagram that was left as source because the document has too
