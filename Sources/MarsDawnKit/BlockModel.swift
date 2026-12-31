@@ -48,8 +48,10 @@ public struct BlockModel: Sendable, Equatable {
 
     /// Why the host must use the whole-document update instead of a block patch.
     public enum FullUpdateReason: Sendable, Equatable {
-        /// Raw HTML opened in one block and closed in another, or markup that parses differently
-        /// on its own than inside the document.
+        /// A block contains markup outside the allow-list that `RawHTMLBalance` can prove
+        /// self-contained (for example unclosed or mismatched tags, elements such as `svg`,
+        /// `math`, `noscript`, `form`, `script` or `style`, implied end tags, or irregular
+        /// tables), so it may parse differently on its own than inside the whole document.
         case unbalancedRawHTML
         /// The source holds U+0000, which block mode reserves for its line placeholders.
         case reservedCharacter

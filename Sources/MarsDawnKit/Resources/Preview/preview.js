@@ -1529,26 +1529,31 @@
     return { nodes: [...template.content.children], lines };
   }
 
+  function keyRecords(records) {
+    for (const record of records) {
+      if (!record.nodes.some((node) => node._mdKey === undefined)) continue;
+      const pristine = parseBlockRecord(record.html, record.line).nodes;
+      record.nodes.forEach((node, i) => {
+        if (node._mdKey === undefined && pristine[i]) node._mdKey = blockKey(pristine[i]);
+      });
+    }
+  }
+
   function keyBlockState() {
     if (!blockState) return;
     const { records } = blockState;
     blockState = null;
-    for (const record of records) {
-      const pristine = parseBlockRecord(record.html, record.line).nodes;
-      record.nodes.forEach((node, i) => {
-        if (pristine[i]) node._mdKey = blockKey(pristine[i]);
-      });
-    }
+    keyRecords(records);
   }
 
   function mermaidBlocksIn(el) {
     return el.classList.contains("mermaid-block") ? [el] : el.querySelectorAll(".mermaid-block");
   }
 
-  // The page's top-level blocks by key, for reuse.
-  function poolBlocks(root) {
+  // Elements grouped by key, for reuse.
+  function poolBlocks(elements) {
     const pool = new Map();
-    for (const el of [...root.children]) {
+    for (const el of elements) {
       const key = el._mdKey;
       if (!pool.has(key)) pool.set(key, []);
       pool.get(key).push(el);
@@ -1567,9 +1572,10 @@
     return existing;
   }
 
-  // A patch with no base (the host's first one, or after `update()` or a refused patch) holds
-  // every block. Blocks already on the page are still reused, as `update()` would, so their
-  // diagrams and folds stay. Changes `record` to name the elements that are kept.
+  // Reuses pooled blocks that render as `record`'s nodes do (either on a base-less patch or from
+  // records dropped by an incremental patch, such as when only relative line numbers changed inside
+  // a block), so their diagrams, folds and `<details>` open state stay. Changes `record` to name
+  // the elements that are kept.
   function reuseBlocks(record, pool, fresh) {
     record.nodes = record.nodes.map((node) => {
       const key = blockKey(node);
@@ -1635,6 +1641,7 @@
 
     // Validate every op before touching state or the DOM.
     const used = new Set();
+    let hasInserts = false;
     for (const op of patch.ops) {
       if (Array.isArray(op)) {
         const [from, count, lineDelta] = op;
@@ -1646,6 +1653,8 @@
         }
       } else if (!op || typeof op !== "object" || typeof op.html !== "string") {
         return false;
+      } else {
+        hasInserts = true;
       }
     }
 
@@ -1656,7 +1665,11 @@
     if (patch.base === null && root.children.length) {
       keyUnkeyedBlocks();
       keyBlockState();
-      pool = poolBlocks(root);
+      pool = poolBlocks(root.children);
+    } else if (patch.base !== null && hasInserts && used.size < prevRecords.length) {
+      const dropped = prevRecords.filter((_, k) => !used.has(k));
+      keyRecords(dropped);
+      pool = poolBlocks(dropped.flatMap((record) => record.nodes));
     }
     const language = validContentLanguage(patch.language);
     if (language) root.lang = language;
@@ -1737,7 +1750,7 @@
     }
 
     // Pool existing blocks by key so unchanged ones (and their rendered diagrams) are reused.
-    const pool = poolBlocks(root);
+    const pool = poolBlocks(root.children);
 
     const fragment = document.createDocumentFragment();
     const fresh = [];

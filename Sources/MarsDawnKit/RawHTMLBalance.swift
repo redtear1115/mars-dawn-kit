@@ -1,62 +1,94 @@
 import Foundation
 
-/// Checks whether a rendered block's HTML fragment is self-contained: nothing it opens stays
-/// open past the end, and nothing closes an element it did not open.
+/// Checks whether a rendered block's HTML fragment is self-contained under a strict allow-list:
+/// parsing `html` as an HTML fragment leaves the HTML parser in its exact initial state, so that
+/// `parse(html + rest) == parse(html) + parse(rest)`.
 ///
 /// The preview's block-level patch inserts each block through its own `<template>`, which
-/// closes any open element at the block's boundary. A document with raw HTML split across
-/// blocks (say `<div>` in one HTML block and `</div>` in a later one) would therefore parse
-/// differently from the whole-document fragment. When any block fails this check, `BlockModel`
-/// marks the document for a whole-document update instead of patching individual blocks.
+/// closes any open element at the block's boundary. Any markup that relies on implied end tags,
+/// foster parenting, the adoption agency, foreign content, raw-text modes, or elements outside
+/// the allow-list (such as `svg`, `math`, `noscript`, `form`, `script`, `style`, `textarea`,
+/// `title`, `template`, or unknown elements) is rejected, and `BlockModel` marks the document
+/// for a whole-document update instead of patching individual blocks.
 ///
-/// It also rejects anything that would swallow a later line placeholder (U+0000) into text, a
-/// comment or a quoted value, and elements the parser treats by context (table parts outside a
-/// table, `template`, HTML tags inside `svg`/`math`).
+/// Also rejects unterminated constructs and anything that would swallow a `LinePlaceholder`
+/// (U+0000) into a comment or attribute value. The only `<!` or `<?` markup accepted is a
+/// `<!-- -->` comment: WebKit drops a short declaration such as `<!d>` at the end of a fragment
+/// but keeps it as a comment when more content follows.
 ///
 /// Iterative, one forward pass over UTF-8 bytes, linear time (in the style of `DetailsScanner`).
-/// Conservative: returns `false` on any ambiguity or unterminated construct.
 enum RawHTMLBalance {
-    /// Returns `true` only if `html`, parsed as an HTML fragment, opens no element that stays
-    /// open and closes no element it did not open.
+    /// Returns `true` only if `html` consists solely of allow-listed, properly nested markup that
+    /// closes every element it opens and leaves the HTML parser in its initial state.
     static func isSelfContained(_ html: String) -> Bool {
         var copy = html
         return copy.withUTF8 { scan($0) }
     }
 
+    private static let allowedElements: Set<[UInt8]> = Set(([
+        "a", "abbr", "area", "article", "aside", "audio",
+        "b", "bdi", "bdo", "big", "blockquote", "br",
+        "caption", "center", "cite", "code", "col", "colgroup",
+        "data", "del", "details", "dfn", "div", "dl", "dt", "dd",
+        "em", "figcaption", "figure", "font", "footer",
+        "h1", "h2", "h3", "h4", "h5", "h6", "header", "hr",
+        "i", "img", "input", "ins", "kbd", "li",
+        "main", "mark", "nav", "ol", "p", "picture", "pre", "q",
+        "rp", "rt", "ruby", "s", "samp", "section", "small", "source",
+        "span", "strike", "strong", "sub", "summary", "sup",
+        "table", "tbody", "td", "tfoot", "th", "thead", "time", "tr", "track", "tt",
+        "u", "ul", "var", "video", "wbr",
+        ContentLanguage.markerElement,
+    ] + neutralizedRawHTMLTags.map { "x-md-\($0)" }).map { Array($0.utf8) })
+
     private static let voidElements: Set<[UInt8]> = Set([
-        "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta",
-        "source", "track", "wbr", "keygen", "param",
+        "area", "br", "col", "hr", "img", "input", "source", "track", "wbr",
     ].map { Array($0.utf8) })
 
-    private static let rawTextElements: Set<[UInt8]> = Set([
-        "script", "style", "textarea", "title", "xmp", "noembed", "noframes", "noscript", "iframe",
+    /// Start tags that implicitly close an open `<p>` element in HTML.
+    private static let closesParagraph: Set<[UInt8]> = Set([
+        "address", "article", "aside", "blockquote", "center", "details", "div",
+        "dl", "dt", "dd", "figcaption", "figure", "footer",
+        "h1", "h2", "h3", "h4", "h5", "h6",
+        "header", "hr", "li", "main", "nav", "ol", "p", "pre",
+        "section", "summary", "table", "ul",
     ].map { Array($0.utf8) })
 
-    /// Elements whose meaning depends on an enclosing `table`.
-    private static let tableParts: Set<[UInt8]> = Set([
-        "caption", "col", "colgroup", "tbody", "td", "tfoot", "th", "thead", "tr",
+    private static let headings: Set<[UInt8]> = Set([
+        "h1", "h2", "h3", "h4", "h5", "h6",
     ].map { Array($0.utf8) })
 
-    /// Start tags that end foreign content in the HTML parser.
-    private static let foreignBreakouts: Set<[UInt8]> = Set([
-        "b", "big", "blockquote", "body", "br", "center", "code", "dd", "div", "dl", "dt", "em", "embed", "h1", "h2", "h3",
-        "h4", "h5", "h6", "head", "hr", "i", "img", "li", "listing", "menu", "meta", "nobr", "ol", "p", "pre", "ruby", "s",
-        "small", "span", "strong", "strike", "sub", "sup", "table", "tt", "u", "ul", "var",
+    private static let tableDirectChildren: Set<[UInt8]> = Set([
+        "caption", "colgroup", "thead", "tbody", "tfoot",
     ].map { Array($0.utf8) })
 
-    /// Foreign elements whose content is parsed as HTML again, where `<x/>` doesn't close `x`.
-    private static let integrationPoints: Set<[UInt8]> = Set([
-        "foreignobject", "desc", "title", "mi", "mo", "mn", "ms", "mtext", "annotation-xml",
+    private static let tableSections: Set<[UInt8]> = Set([
+        "thead", "tbody", "tfoot",
     ].map { Array($0.utf8) })
 
-    private static let plaintext = Array("plaintext".utf8)
-    private static let template = Array("template".utf8)
+    /// Table container elements whose direct children are strictly constrained and where
+    /// non-whitespace text would be foster-parented or end the element.
+    private static let tableStructureElements: Set<[UInt8]> = Set([
+        "table", "thead", "tbody", "tfoot", "tr", "colgroup",
+    ].map { Array($0.utf8) })
+
+    private static let paragraph = Array("p".utf8)
+    private static let anchor = Array("a".utf8)
+    private static let ul = Array("ul".utf8)
+    private static let ol = Array("ol".utf8)
+    private static let li = Array("li".utf8)
+    private static let dl = Array("dl".utf8)
+    private static let dt = Array("dt".utf8)
+    private static let dd = Array("dd".utf8)
+    private static let ruby = Array("ruby".utf8)
+    private static let rt = Array("rt".utf8)
+    private static let rp = Array("rp".utf8)
     private static let table = Array("table".utf8)
-    private static let script = Array("script".utf8)
-    private static let svg = Array("svg".utf8)
-    private static let math = Array("math".utf8)
-    private static let cdataPrefix = Array("[cdata[".utf8)
-
+    private static let colgroup = Array("colgroup".utf8)
+    private static let col = Array("col".utf8)
+    private static let tr = Array("tr".utf8)
+    private static let td = Array("td".utf8)
+    private static let th = Array("th".utf8)
     private static let lessThan = UInt8(ascii: "<")
     private static let greaterThan = UInt8(ascii: ">")
     private static let slash = UInt8(ascii: "/")
@@ -66,6 +98,7 @@ enum RawHTMLBalance {
     private static let equals = UInt8(ascii: "=")
     private static let singleQuote = UInt8(ascii: "'")
     private static let doubleQuote = UInt8(ascii: "\"")
+    private static let carriageReturn = UInt8(ascii: "\r")
 
     private static func isLetter(_ byte: UInt8) -> Bool {
         (0x41...0x5A).contains(byte) || (0x61...0x7A).contains(byte)
@@ -75,32 +108,36 @@ enum RawHTMLBalance {
         byte == 0x09 || byte == 0x0A || byte == 0x0C || byte == 0x0D || byte == 0x20
     }
 
-    /// The open elements, with counts of the kinds asked about at every tag, so that deep nesting
+    /// The open elements, with counts of ancestor states checked at every tag, so deep nesting
     /// stays linear.
     private struct OpenElements {
         private var names: [[UInt8]] = []
-        private(set) var foreignDepth = 0
-        private(set) var tableDepth = 0
-        private(set) var integrationDepth = 0
+        private(set) var paragraphDepth = 0
+        private(set) var headingDepth = 0
+        private(set) var anchorDepth = 0
+        private(set) var inTableStructure = false
 
         var isEmpty: Bool { names.isEmpty }
+        var innermost: [UInt8]? { names.last }
 
         mutating func push(_ name: [UInt8]) {
             names.append(name)
             count(name, 1)
+            inTableStructure = RawHTMLBalance.tableStructureElements.contains(name)
         }
 
         /// Closes the innermost element, or returns false if it is not `name`.
         mutating func pop(_ name: [UInt8]) -> Bool {
             guard names.popLast() == name else { return false }
             count(name, -1)
+            inTableStructure = names.last.map { RawHTMLBalance.tableStructureElements.contains($0) } ?? false
             return true
         }
 
         private mutating func count(_ name: [UInt8], _ step: Int) {
-            if name == RawHTMLBalance.svg || name == RawHTMLBalance.math { foreignDepth += step }
-            if name == RawHTMLBalance.table { tableDepth += step }
-            if RawHTMLBalance.integrationPoints.contains(name) { integrationDepth += step }
+            if name == RawHTMLBalance.paragraph { paragraphDepth += step }
+            if RawHTMLBalance.headings.contains(name) { headingDepth += step }
+            if name == RawHTMLBalance.anchor { anchorDepth += step }
         }
     }
 
@@ -109,73 +146,88 @@ enum RawHTMLBalance {
         let n = b.count
         var i = 0
         while i < n {
-            guard b[i] == lessThan else {
+            if b[i] != lessThan {
+                if open.inTableStructure, !isSpace(b[i]) { return false }
                 i += 1
                 continue
             }
             let next = i + 1
             guard next < n else { break }
-            let c = b[next]
-            if c == bang {
-                guard let after = scanMarkupDeclaration(b, from: next + 1) else { return false }
-                i = after
-            } else if c == question {
-                guard let after = afterGreaterThan(b, from: next + 1) else { return false }
-                i = after
-            } else if c == slash {
-                guard let after = scanEndTag(b, from: next + 1, open: &open) else {
-                    return false
-                }
-                i = after
-            } else if isLetter(c) {
-                guard let after = scanStartTag(b, from: next, open: &open) else {
-                    return false
-                }
-                i = after
-            } else {
-                i = next
-            }
+            guard let after = scanAfterLessThan(b, at: next, open: &open) else { return false }
+            i = after
         }
-        return open.isEmpty
+        // A final CR would merge with a following LF into one line break.
+        return open.isEmpty && b.last != carriageReturn
     }
 
-    /// Scans after `<!`: comments, CDATA (rejected), or declarations/bogus comments ending at `>`.
-    private static func scanMarkupDeclaration(_ b: UnsafeBufferPointer<UInt8>, from start: Int) -> Int? {
-        let n = b.count
-        if start + 1 < n, b[start] == dash, b[start + 1] == dash {
-            return endOfComment(b, from: start + 2)
-        }
-        if matchesPrefix(b, at: start, cdataPrefix) {
-            return nil
-        }
-        return afterGreaterThan(b, from: start)
+    private static func scanAfterLessThan(
+        _ b: UnsafeBufferPointer<UInt8>,
+        at next: Int,
+        open: inout OpenElements
+    ) -> Int? {
+        let c = b[next]
+        if c == bang { return scanComment(b, from: next + 1) }
+        if c == question { return nil }
+        if c == slash { return scanEndTag(b, from: next + 1, open: &open) }
+        if isLetter(c) { return scanStartTag(b, from: next, open: &open) }
+        return open.inTableStructure ? nil : next
+    }
+
+    /// Scans after `<!`, accepting only a comment.
+    private static func scanComment(_ b: UnsafeBufferPointer<UInt8>, from start: Int) -> Int? {
+        guard start + 1 < b.count, b[start] == dash, b[start + 1] == dash else { return nil }
+        return endOfComment(b, from: start + 2)
     }
 
     /// Scans a start tag whose name starts at `nameStart`.
-    private static func scanStartTag(_ b: UnsafeBufferPointer<UInt8>, from nameStart: Int, open: inout OpenElements) -> Int? {
+    private static func scanStartTag(
+        _ b: UnsafeBufferPointer<UInt8>,
+        from nameStart: Int,
+        open: inout OpenElements
+    ) -> Int? {
         let nameEnd = endOfName(b, from: nameStart)
         guard let tag = parseTagEnd(b, from: nameEnd) else { return nil }
         let name = lowercasedName(b, nameStart, nameEnd)
-        if name == plaintext || name == template { return nil }
-        let foreign = open.foreignDepth > 0
-        if !foreign, open.tableDepth == 0, tableParts.contains(name) { return nil }
-        if foreign, foreignBreakouts.contains(name) { return nil }
-        if !foreign, rawTextElements.contains(name) {
-            return endOfRawText(b, from: tag.end, name: name, rejectCommentOpen: name == script)
-        }
+        guard isAllowedStartTag(name, in: open) else { return nil }
         if voidElements.contains(name) { return tag.end }
-        if foreign, tag.selfClosing { return open.integrationDepth > 0 ? nil : tag.end }
+        if tag.selfClosing { return nil }
         open.push(name)
         return tag.end
     }
 
+    private static func isAllowedStartTag(_ name: [UInt8], in open: OpenElements) -> Bool {
+        guard allowedElements.contains(name) else { return false }
+        if open.paragraphDepth > 0, closesParagraph.contains(name) { return false }
+        if open.headingDepth > 0, headings.contains(name) { return false }
+        if open.anchorDepth > 0, name == anchor { return false }
+        return hasAllowedParent(name, parent: open.innermost)
+    }
+
+    private static func hasAllowedParent(_ name: [UInt8], parent: [UInt8]?) -> Bool {
+        if let parent {
+            if parent == table { return tableDirectChildren.contains(name) }
+            if tableSections.contains(parent) { return name == tr }
+            if parent == tr { return name == td || name == th }
+            if parent == colgroup { return name == col }
+        }
+        if name == li { return parent == ul || parent == ol }
+        if name == dt || name == dd { return parent == dl }
+        if name == rt || name == rp { return parent == ruby }
+        if tableDirectChildren.contains(name) { return false }
+        if name == tr || name == td || name == th || name == col { return false }
+        return true
+    }
+
     /// Scans an end tag starting right after `</`, verifying it closes the innermost element.
-    private static func scanEndTag(_ b: UnsafeBufferPointer<UInt8>, from nameStart: Int, open: inout OpenElements) -> Int? {
+    private static func scanEndTag(
+        _ b: UnsafeBufferPointer<UInt8>,
+        from nameStart: Int,
+        open: inout OpenElements
+    ) -> Int? {
         guard nameStart < b.count, isLetter(b[nameStart]) else { return nil }
         let nameEnd = endOfName(b, from: nameStart)
         guard let tag = parseTagEnd(b, from: nameEnd) else { return nil }
-        let name = lowercasedName(b, nameStart, nameEnd)
-        return open.pop(name) ? tag.end : nil
+        return open.pop(lowercasedName(b, nameStart, nameEnd)) ? tag.end : nil
     }
 
     private static func endOfName(_ b: UnsafeBufferPointer<UInt8>, from start: Int) -> Int {
@@ -195,34 +247,8 @@ enum RawHTMLBalance {
         return name
     }
 
-    private static func matchesPrefix(_ b: UnsafeBufferPointer<UInt8>, at start: Int, _ prefix: [UInt8]) -> Bool {
-        guard start + prefix.count <= b.count else { return false }
-        for offset in 0..<prefix.count where asciiLowercased(b[start + offset]) != prefix[offset] {
-            return false
-        }
-        return true
-    }
-
-    private static func nameEquals(_ b: UnsafeBufferPointer<UInt8>, _ start: Int, _ end: Int, _ name: [UInt8]) -> Bool {
-        guard end - start == name.count else { return false }
-        for offset in 0..<name.count where asciiLowercased(b[start + offset]) != name[offset] {
-            return false
-        }
-        return true
-    }
-
-    /// The index after the next `>` at or after `start`, or `nil` if unterminated.
-    private static func afterGreaterThan(_ b: UnsafeBufferPointer<UInt8>, from start: Int) -> Int? {
-        var j = start
-        while j < b.count {
-            if b[j] == 0 { return nil }
-            if b[j] == greaterThan { return j + 1 }
-            j += 1
-        }
-        return nil
-    }
-
-    /// The index after a comment whose `<!--` ends just before `start`, or `nil` if unterminated.
+    /// The index after a comment whose `<!--` ends just before `start`, or `nil` if unterminated
+    /// or containing NUL.
     private static func endOfComment(_ b: UnsafeBufferPointer<UInt8>, from start: Int) -> Int? {
         let n = b.count
         if start < n, b[start] == greaterThan { return start + 1 }
@@ -240,7 +266,7 @@ enum RawHTMLBalance {
     }
 
     /// Parses attributes and the closing `>` of a tag whose name ends just before `start`.
-    /// Returns `nil` if the tag or any quoted attribute value is unterminated.
+    /// Returns `nil` if the tag or any attribute value is unterminated or contains NUL.
     private static func parseTagEnd(_ b: UnsafeBufferPointer<UInt8>, from start: Int) -> (end: Int, selfClosing: Bool)? {
         let n = b.count
         var j = start
@@ -258,60 +284,36 @@ enum RawHTMLBalance {
                 if j < n, b[j] == greaterThan { return (j + 1, true) }
                 continue
             }
-            // Attribute name; its first byte may be `=` or a quote, matching the HTML tokenizer.
-            j += 1
-            while j < n, !isSpace(b[j]), b[j] != slash, b[j] != greaterThan, b[j] != equals { j += 1 }
-            var k = j
-            while k < n, isSpace(b[k]) { k += 1 }
-            guard k < n, b[k] == equals else {
-                j = k
-                continue
-            }
-            k += 1
-            while k < n, isSpace(b[k]) { k += 1 }
-            guard k < n else { return nil }
-            if b[k] == doubleQuote || b[k] == singleQuote {
-                let quote = b[k]
-                k += 1
-                while k < n, b[k] != quote, b[k] != 0 { k += 1 }
-                guard k < n, b[k] == quote else { return nil }
-                j = k + 1
-            } else if b[k] == greaterThan {
-                return (k + 1, false)
-            } else {
-                while k < n, !isSpace(b[k]), b[k] != greaterThan, b[k] != lessThan { k += 1 }
-                j = k
-            }
+            guard let next = skipAttribute(b, from: j) else { return nil }
+            j = next
         }
         return nil
     }
 
-    /// Advances past the matching `</name...>` of a raw-text element, or returns `nil` if none is
-    /// found, if the closing tag is unterminated, or if `rejectCommentOpen` sees `<!--` first.
-    private static func endOfRawText(
-        _ b: UnsafeBufferPointer<UInt8>,
-        from start: Int,
-        name: [UInt8],
-        rejectCommentOpen: Bool
-    ) -> Int? {
+    /// Advances past one attribute starting at `start`, leaving the index at the next attribute
+    /// or the tag's closing `>`. Returns `nil` on unterminated constructs or NUL in a value.
+    private static func skipAttribute(_ b: UnsafeBufferPointer<UInt8>, from start: Int) -> Int? {
         let n = b.count
-        var j = start
-        while j < n {
+        // Attribute name; its first byte may be `=` or a quote, matching the HTML tokenizer.
+        var j = start + 1
+        while j < n, !isSpace(b[j]), b[j] != slash, b[j] != greaterThan, b[j] != equals { j += 1 }
+        while j < n, isSpace(b[j]) { j += 1 }
+        guard j < n, b[j] == equals else { return j }
+        j += 1
+        while j < n, isSpace(b[j]) { j += 1 }
+        guard j < n else { return nil }
+        if b[j] == doubleQuote || b[j] == singleQuote {
+            let quote = b[j]
+            j += 1
+            while j < n, b[j] != quote, b[j] != 0 { j += 1 }
+            guard j < n, b[j] == quote else { return nil }
+            return j + 1
+        }
+        if b[j] == greaterThan { return j }
+        while j < n, !isSpace(b[j]), b[j] != greaterThan, b[j] != lessThan {
             if b[j] == 0 { return nil }
-            if rejectCommentOpen, j + 3 < n,
-               b[j] == lessThan, b[j + 1] == bang, b[j + 2] == dash, b[j + 3] == dash {
-                return nil
-            }
-            if b[j] == lessThan, j + 1 < n, b[j + 1] == slash {
-                let nameStart = j + 2
-                let nameEnd = nameStart + name.count
-                if nameEnd < n, nameEquals(b, nameStart, nameEnd, name),
-                   isSpace(b[nameEnd]) || b[nameEnd] == slash || b[nameEnd] == greaterThan {
-                    return parseTagEnd(b, from: nameEnd)?.end
-                }
-            }
             j += 1
         }
-        return nil
+        return j
     }
 }

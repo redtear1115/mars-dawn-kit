@@ -16,6 +16,11 @@ A block's stored HTML holds each source line relative to the block's first line,
 that first line. Inserting a line above therefore changes `startLine` only: the HTML, hash and ID stay
 the same and the patch moves the existing nodes' `data-line`.
 
+When an edit changes only relative line numbers inside a block (for example adding a blank line inside
+a `<details>` block or a foldable callout), the block's template and hash differ, so the block is sent
+again. The page pools the dropped block's nodes by their markup without `data-line`, reuses the
+existing elements (so open `<details>` blocks and folds stay), and only moves their `data-line`.
+
 The stored form is ` <U+0000>line="R"`. Text markers were rejected because a document can spell any
 printable string (through entities or backslash escapes), and rewriting `data-line` in finished HTML
 would also move the `data-line` of the document's own raw HTML. The parser turns `&#0;` into U+FFFD,
@@ -34,10 +39,10 @@ IDs are stable only along a chain of `previous:` values.
 Keep the last model the page accepted.
 
 ```swift
-let model = await BlockModel.make(markdown: text, options: options, previous: applied)
+guard let model = await BlockModel.make(markdown: text, options: options, previous: applied) else { return }
 let script = PreviewWebView.blockUpdateScript(model: model, previous: applied)
 // Evaluate `script`. It returns true when the page took the update.
-// On false, evaluate blockUpdateScript(model: model, previous: nil).
+// On false, evaluate PreviewWebView.blockUpdateScript(model: model, previous: nil).
 applied = model   // only after true
 ```
 
@@ -45,8 +50,11 @@ applied = model   // only after true
   `updateScript`. A patch with `previous: nil` holds every block and still reuses the ones already on
   the page.
 - When `model.fullUpdateReason` is set, the script sends the whole document through `update()` by
-  itself. The reasons are raw HTML that does not close inside its own block, and U+0000 in the source.
-  The raw HTML check is deliberately conservative: markup it cannot prove safe takes the full update.
+  itself. The reasons are markup outside the block-balance allow-list, and U+0000 in the source.
+  The balance check is a strict allow-list: the block patch is used only when every block's HTML is
+  made of markup the check knows to be self-contained. Anything else — `svg`, `math`, `noscript`,
+  `form`, `script`, `style`, unknown elements, implied closes, irregular tables, unclosed tags, or
+  `<!` and `<?` markup other than a comment — takes the whole-document update.
 - `DocumentSnapshot(markdown:options:previousBlocks:)` renders once and returns both `blockModel` and
   `renderResult`. The initializer without `previousBlocks` leaves `blockModel` nil.
 

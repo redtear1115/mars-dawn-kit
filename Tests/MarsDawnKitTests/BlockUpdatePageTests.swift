@@ -432,5 +432,105 @@ struct BlockUpdatePageTests {
         try await settle(webView)
         try await expectMatchesFresh(webView, enText, "lang cleared")
     }
+
+    @Test func rawHTMLReproInputsFallBackAndMatchFreshPage() async throws {
+        let inputs = [
+            "<noscript><div></noscript>\n\nAfter.\n",
+            "x <form><table><form></form></table></form> y\n\n## After\n",
+            "<svg><font color=\"red\"></font><style/></svg>\n\nAfter.\n",
+            "<svg><title><style><!--</style><div>--></style></title></svg>\n\nAfter.\n",
+            "<div><svg><font color=\"red\"></font><a/></svg></div>\n\nAfter.\n",
+        ]
+        let webView = try await loadedPreview()
+        var previous: BlockModel?
+        for (index, markdown) in inputs.enumerated() {
+            let model = BlockModel(markdown: markdown, previous: previous)
+            #expect(model.fullUpdateReason == .unbalancedRawHTML, "repro \(index) must take full update")
+            #expect(try await pushBlocks(model: model, previous: previous, to: webView), "repro \(index) applied")
+            try await settle(webView)
+            try await expectMatchesFresh(webView, markdown, "repro \(index)")
+            previous = model
+        }
+    }
+
+    private func expectMatchesFreshIgnoringDetailsOpen(
+        _ webView: PreviewWKWebView,
+        _ markdown: String,
+        _ comment: String,
+        sourceLocation: SourceLocation = #_sourceLocation
+    ) async throws {
+        let actual = try await state(of: webView)
+        let expected = try await freshState(markdown)
+        #expect(actual.lang == expected.lang, "\(comment): lang", sourceLocation: sourceLocation)
+        #expect(actual.lines == expected.lines, "\(comment): source line numbers", sourceLocation: sourceLocation)
+        let normalizedActual = try await webView.callAsyncJavaScript("""
+        const copy = document.getElementById('content').cloneNode(true);
+        copy.querySelectorAll('details').forEach((d) => d.removeAttribute('open'));
+        return copy.innerHTML;
+        """, contentWorld: .page) as? String ?? "<unreadable>"
+        #expect(normalizedActual == expected.html, "\(comment): content innerHTML (ignoring open)", sourceLocation: sourceLocation)
+    }
+
+    private func verifyOpenDetailsPreservedAcrossRelativeLineEdit(
+        v1: String,
+        v2: String,
+        label: String,
+        sourceLocation: SourceLocation = #_sourceLocation
+    ) async throws {
+        let webView = try await loadedPreview()
+        let m1 = BlockModel(markdown: v1)
+        #expect(m1.fullUpdateReason == nil, "\(label): v1 block mode", sourceLocation: sourceLocation)
+        #expect(try await pushBlocks(model: m1, previous: nil, to: webView), "\(label): v1 applied", sourceLocation: sourceLocation)
+        try await settle(webView)
+        try await tagBlocks(webView)
+
+        let opened = try await webView.callAsyncJavaScript("""
+        const details = document.querySelector('#content details');
+        if (!details) return false;
+        details.open = true;
+        details._detailsProbe = 42;
+        return details.open;
+        """, contentWorld: .page) as? Bool
+        #expect(opened == true, "\(label): details opened", sourceLocation: sourceLocation)
+
+        let m2 = BlockModel(markdown: v2, previous: m1)
+        #expect(m2.fullUpdateReason == nil, "\(label): v2 block mode", sourceLocation: sourceLocation)
+        #expect(m2.blocks.first?.contentHash != m1.blocks.first?.contentHash, "\(label): template hash differs", sourceLocation: sourceLocation)
+        #expect(try await pushBlocks(model: m2, previous: m1, to: webView), "\(label): v2 applied", sourceLocation: sourceLocation)
+        try await settle(webView)
+
+        let afterV2 = try await webView.callAsyncJavaScript("""
+        const details = document.querySelector('#content details');
+        return [details?.open ? 1 : 0, details?._detailsProbe ?? -1];
+        """, contentWorld: .page) as? [Int]
+        #expect(afterV2 == [1, 42], "\(label): still open and same details DOM node after blank line", sourceLocation: sourceLocation)
+        #expect(try await tags(webView) == [0], "\(label): same top-level block node", sourceLocation: sourceLocation)
+        try await expectMatchesFreshIgnoringDetailsOpen(webView, v2, "\(label) after blank line", sourceLocation: sourceLocation)
+
+        let v3 = "Prepended.\n\n" + v2
+        let m3 = BlockModel(markdown: v3, previous: m2)
+        #expect(try await pushBlocks(model: m3, previous: m2, to: webView), "\(label): v3 applied", sourceLocation: sourceLocation)
+        try await settle(webView)
+
+        let afterV3 = try await webView.callAsyncJavaScript("""
+        const details = document.querySelector('#content details');
+        return [details?.open ? 1 : 0, details?._detailsProbe ?? -1];
+        """, contentWorld: .page) as? [Int]
+        #expect(afterV3 == [1, 42], "\(label): still open and same details DOM node after prepend", sourceLocation: sourceLocation)
+        #expect(try await tags(webView) == [-1, 0], "\(label): top-level block node kept on shift", sourceLocation: sourceLocation)
+        try await expectMatchesFreshIgnoringDetailsOpen(webView, v3, "\(label) after prepend", sourceLocation: sourceLocation)
+    }
+
+    @Test func detailsStaysOpenWhenOnlyRelativeLineNumbersChange() async throws {
+        let v1 = "<details>\n<summary>S</summary>\n\nA\n\nB\n\n</details>\n"
+        let v2 = "<details>\n<summary>S</summary>\n\nA\n\n\nB\n\n</details>\n"
+        try await verifyOpenDetailsPreservedAcrossRelativeLineEdit(v1: v1, v2: v2, label: "details")
+    }
+
+    @Test func foldedCalloutStaysOpenWhenOnlyRelativeLineNumbersChange() async throws {
+        let v1 = "> [!NOTE]-\n> A\n>\n> B\n"
+        let v2 = "> [!NOTE]-\n> A\n>\n>\n> B\n"
+        try await verifyOpenDetailsPreservedAcrossRelativeLineEdit(v1: v1, v2: v2, label: "callout")
+    }
 }
 #endif
