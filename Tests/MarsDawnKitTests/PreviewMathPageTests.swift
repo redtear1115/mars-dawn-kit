@@ -21,15 +21,18 @@ struct PreviewMathPageTests {
             try await Task.sleep(for: .milliseconds(20))
         }
         #expect(!webView.isLoading)
-        // The vendored script loaded under the page's CSP, unchanged.
-        let hasKatex = try await webView.evaluateJavaScript("typeof katex === 'object' && typeof katex.render === 'function'") as? Bool
-        #expect(hasKatex == true)
+        // KaTeX stays unloaded until a document actually contains math.
+        let hasKatexBeforeMath = try await webView.evaluateJavaScript("typeof katex !== 'undefined'") as? Bool
+        #expect(hasKatexBeforeMath == false)
         return webView
     }
 
     private func update(_ html: String, in webView: PreviewWKWebView) async throws {
         _ = try await webView.evaluateJavaScript(PreviewWebView.updateScript(html: html, lineCount: 40))
         _ = try? await webView.callAsyncJavaScript("return await MarsDawn.idle();", contentWorld: .page)
+        // Every test in this suite pushes math; the vendored script loads on demand under the CSP.
+        let hasKatex = try await webView.evaluateJavaScript("typeof katex === 'object' && typeof katex.render === 'function'") as? Bool
+        #expect(hasKatex == true)
     }
 
     private func render(_ markdown: String, in webView: PreviewWKWebView) async throws {

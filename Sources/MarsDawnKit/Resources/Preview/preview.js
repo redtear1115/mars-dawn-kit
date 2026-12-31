@@ -187,6 +187,91 @@
     });
   }
 
+  const pendingHighlightSelector = "pre > code[class*='language-']:not(.hljs)";
+
+  function loadScript(src) {
+    return new Promise((resolve) => {
+      const script = document.createElement("script");
+      script.src = src;
+      script.onload = () => resolve();
+      script.onerror = () => resolve();
+      document.head.appendChild(script);
+    });
+  }
+
+  function loadStylesheet(href, beforeSelector) {
+    return new Promise((resolve) => {
+      const link = document.createElement("link");
+      link.rel = "stylesheet";
+      link.href = href;
+      link.onload = () => resolve();
+      link.onerror = () => resolve();
+      const anchor = beforeSelector ? document.head.querySelector(beforeSelector) : null;
+      if (anchor) anchor.before(link);
+      else document.head.appendChild(link);
+    });
+  }
+
+  // KaTeX and highlight.js load once, the first time an update contains math or a language-fenced
+  // code block (mars-dawn#805). Neither promise rejects, and loading classes are always cleared so
+  // export and idle waits cannot hang.
+  let katexLoad = null;
+  let katexSettled = false;
+  function loadKatex() {
+    if (katexSettled) {
+      // A previous attempt failed, so `window.katex` is still absent; mark any new expressions
+      // done (as math-error) so readiness checks cannot hang on them.
+      renderMath();
+      return Promise.resolve();
+    }
+    if (katexLoad) return katexLoad;
+    const root = document.documentElement;
+    root.classList.add("katex-loading");
+    katexLoad = (async () => {
+      try {
+        await Promise.all([
+          // Before preview.css, so preview.css can override KaTeX's colours with --fg.
+          loadStylesheet("vendor/katex.min.css", 'link[href^="preview.css"]'),
+          loadScript("vendor/katex.min.js"),
+        ]);
+        renderMath();
+        document.body.offsetHeight;
+        await document.fonts.ready;
+        if (content().querySelector(pendingMathSelector)) renderMath();
+        invalidateAnchors();
+        reapplySync();
+        scheduleTallCheck();
+      } catch (_) {
+        try { renderMath(); } catch (_) {}
+      } finally {
+        katexSettled = true;
+        root.classList.remove("katex-loading");
+      }
+    })();
+    return katexLoad;
+  }
+
+  let hljsLoad = null;
+  function loadHighlight() {
+    if (hljsLoad) return hljsLoad;
+    const root = document.documentElement;
+    root.classList.add("hljs-loading");
+    hljsLoad = (async () => {
+      try {
+        await loadScript("vendor/highlight.min.js");
+        highlightCode(content(), { used: highlightedChars() });
+        invalidateAnchors();
+        reapplySync();
+        scheduleTallCheck();
+      } catch (_) {
+        // Highlighting is colour-only; a failed load leaves code plain and visible.
+      } finally {
+        root.classList.remove("hljs-loading");
+      }
+    })();
+    return hljsLoad;
+  }
+
   // MARK: Math
   //
   // The renderer emits `<span class="math-inline">`, `<span class="math-inline math-display">`
@@ -1608,23 +1693,33 @@
   function finishUpdate(fresh, staleSVGs) {
     refreshRemoteBar();
     const pending = [];
-    const highlightBudget = { used: highlightedChars() };
+    const hasHljs = typeof window.hljs?.highlightElement === "function";
+    const highlightBudget = hasHljs ? { used: highlightedChars() } : null;
     for (const el of fresh) {
-      highlightCode(el, highlightBudget);
+      if (hasHljs) highlightCode(el, highlightBudget);
       const blocks = el.classList.contains("mermaid-block") ? [el] : el.querySelectorAll(".mermaid-block");
       for (const block of blocks) pending.push([block, staleSVGs.shift()]);
     }
     addCodeControls(fresh);
     applyFolds();
     scheduleTallCheck();
-    // Synchronous, and only over elements the pool didn't reuse: math whose source hasn't
-    // changed keeps the KaTeX output it already has.
-    renderMath();
+    const extraWork = [];
+    if (!hasHljs && content().querySelector(pendingHighlightSelector)) {
+      extraWork.push(loadHighlight());
+    }
+    // `katex-loading` covers the moment the script has run but its stylesheet hasn't applied yet.
+    if (typeof window.katex?.render === "function" && !document.documentElement.classList.contains("katex-loading")) {
+      // Synchronous, and only over elements the pool didn't reuse: math whose source hasn't
+      // changed keeps the KaTeX output it already has.
+      renderMath();
+    } else if (content().querySelector(pendingMathSelector)) {
+      extraWork.push(loadKatex());
+    }
     applyChangeMarks();
     reapplySync();
     // On top of what's still going: a reused diagram isn't in `pending`, but the update that brought
     // it may not have drawn it yet.
-    pendingWork = Promise.all([pendingWork, renderMermaidSequentially(capMermaid(pending))]);
+    pendingWork = Promise.all([pendingWork, renderMermaidSequentially(capMermaid(pending)), ...extraWork]);
     if (pending.length) {
       pendingWork.then(() => {
         invalidateAnchors();

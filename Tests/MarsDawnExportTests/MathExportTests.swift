@@ -67,15 +67,16 @@ struct MathExportTests {
             + #"<span class="math-inline">{x</span>\#(many)</p>"#
         _ = try await webView.evaluateJavaScript(PreviewWebView.updateScript(html: html, lineCount: 1))
 
-        // The same script `waitForContent` polls. It has to be true already, and stay true.
+        // KaTeX loads on demand for this update, so the exporter's wait finishes once every
+        // expression has been rendered, marked as an error, or skipped.
+        try await exporter.waitForContent(until: .now + .seconds(20))
+
+        // The same check `waitForContent` polls is now true.
         let ready = try await webView.callAsyncJavaScript("""
         const mathReady = document.querySelectorAll(".math-inline:not(.math-done), .math-block:not(.math-done)").length === 0;
         return mathReady;
         """, contentWorld: .page) as? Bool
         #expect(ready == true)
-
-        // And the exporter's own wait returns rather than timing out.
-        try await exporter.waitForContent(until: .now + .seconds(20))
 
         let skipped = try await webView.evaluateJavaScript(
             #"document.querySelectorAll(".math-skipped").length"#
@@ -150,11 +151,61 @@ struct MathExportTests {
         #expect(state.hasSuffix("|1"))
     }
 
+    /// On-demand loading of both KaTeX and highlight.js settles before `prepare` returns, so the
+    /// prepared export page already has rendered math and highlighted code spans.
+    @Test func thePreparedExportPageRendersBothMathAndHighlightedCode() async throws {
+        let markdown = """
+        # Mixed
+
+        Inline $a^2 + b^2 = c^2$ math.
+
+        ```swift
+        struct Example {
+            let value = 42
+        }
+        ```
+        """
+        let exporter = DocumentExporter(baseDirectory: nil, allowRemoteImages: false)
+        try await exporter.prepare(markdown: markdown, theme: .dawn)
+        let webView = exporter.webView
+
+        let state = try #require(try await webView.evaluateJavaScript("""
+        (() => {
+          const content = document.getElementById("content");
+          const root = document.documentElement;
+          return JSON.stringify({
+            katex: content.querySelectorAll(".math-inline .katex").length,
+            highlightedCode: content.querySelectorAll("pre > code.hljs").length,
+            highlightSpans: content.querySelectorAll("pre > code.hljs span[class*='hljs-']").length,
+            katexLoading: root.classList.contains("katex-loading"),
+            hljsLoading: root.classList.contains("hljs-loading"),
+            fonts: document.fonts.status,
+          });
+        })()
+        """) as? String)
+        let page = try JSONDecoder().decode(MixedPageState.self, from: Data(state.utf8))
+        #expect(page.katex == 1)
+        #expect(page.highlightedCode == 1)
+        #expect(page.highlightSpans > 0)
+        #expect(!page.katexLoading)
+        #expect(!page.hljsLoading)
+        #expect(page.fonts == "loaded")
+    }
+
     private struct PageState: Decodable {
         let inline: Int
         let block: Int
         let pending: Int
         let dollars: Bool
+        let fonts: String
+    }
+
+    private struct MixedPageState: Decodable {
+        let katex: Int
+        let highlightedCode: Int
+        let highlightSpans: Int
+        let katexLoading: Bool
+        let hljsLoading: Bool
         let fonts: String
     }
 }

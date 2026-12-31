@@ -390,6 +390,7 @@ img { max-width: 100%; }
 .mermaid-block .mermaid-source { text-align: left; }
 .mermaid-block.rendered .mermaid-source { display: none; }
 .mermaid-loading .mermaid-block:not(.rendered):not(.skipped):not(.error) .mermaid-source { visibility: hidden; }
+.katex-loading .math-inline:not(.math-done), .katex-loading .math-block:not(.math-done) { visibility: hidden; }
 .mermaid-output svg { max-width: 100%; height: auto; }
 .mermaid-block.stale .mermaid-output { opacity: 0.55; transition: opacity 0.15s; }
 .mermaid-error {
