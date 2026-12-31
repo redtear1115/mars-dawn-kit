@@ -1,9 +1,15 @@
 /// Strict reject-only gate for cached Mermaid SVG markup before it is inserted via `innerHTML`.
 ///
+/// This strict reject-only gate, not a second DOMPurify pass, is the sanitization for cached SVG
+/// (mars-dawn#808 step 1): cached markup is already the output of Mermaid's own DOMPurify
+/// (`securityLevel: "strict"`), that copy is private to `mermaid.min.js` and unreachable from
+/// Swift, and DOMPurify does not check URLs inside `<style>`. A false reject only costs a redraw.
+///
 /// The cache directory is untrusted input, so this gate accepts only the narrow subset of
-/// DOMPurify-serialized SVG/HTML that Mermaid emits and rejects everything looser. It never
-/// rewrites markup, and scans UTF-8 bytes in a single linear pass rather than using `XMLParser`
-/// (whose rules disagree with the HTML parser that handles `innerHTML`).
+/// DOMPurify-serialized SVG/HTML that Mermaid emits and rejects everything looser (`use` is left
+/// out because nested `use` references multiply without bound). It never rewrites markup, and
+/// scans UTF-8 bytes in a single linear pass rather than using `XMLParser` (whose rules disagree
+/// with the HTML parser that handles `innerHTML`).
 public enum MermaidSVGGate {
     public static func accepts(_ svg: String) -> Bool {
         var parser = Parser(svg)
@@ -16,7 +22,7 @@ private extension MermaidSVGGate {
     static let allowedElements: Set<String> = [
         "svg", "g", "defs", "style", "path", "rect", "circle", "ellipse",
         "line", "polyline", "polygon", "text", "tspan", "textPath", "marker",
-        "title", "desc", "symbol", "use", "clipPath", "mask", "pattern",
+        "title", "desc", "symbol", "clipPath", "mask", "pattern",
         "linearGradient", "radialGradient", "stop", "filter", "feDropShadow",
         "feGaussianBlur", "feOffset", "feMerge", "feMergeNode", "feFlood",
         "feComposite", "feBlend", "feColorMatrix", "foreignObject", "switch",
@@ -316,10 +322,7 @@ private extension MermaidSVGGate {
     }
 
     static func isSafeCSS(_ css: ArraySlice<UInt8>) -> Bool {
-        for byte in css where byte == UInt8(ascii: "<") || byte == UInt8(ascii: "\\") {
-            return false
-        }
-        if containsForbiddenScheme(css) { return false }
+        if hasForbiddenCSSSyntax(css) || containsForbiddenScheme(css) { return false }
         var i = css.startIndex
         while i < css.endIndex {
             for token in forbiddenCSSTokens where matchesASCIICaseInsensitive(css, at: i, token) {
@@ -335,6 +338,20 @@ private extension MermaidSVGGate {
             i += 1
         }
         return true
+    }
+
+    /// Rejects `<`, backslashes and `/*` comments (Mermaid's serialized CSS has no comments).
+    static func hasForbiddenCSSSyntax(_ css: ArraySlice<UInt8>) -> Bool {
+        var i = css.startIndex
+        while i < css.endIndex {
+            let byte = css[i]
+            if byte == UInt8(ascii: "<") || byte == UInt8(ascii: "\\") { return true }
+            if byte == UInt8(ascii: "/"), i + 1 < css.endIndex, css[i + 1] == UInt8(ascii: "*") {
+                return true
+            }
+            i += 1
+        }
+        return false
     }
 
     static func allURLsAreFragments(_ value: ArraySlice<UInt8>) -> Bool {
@@ -353,6 +370,9 @@ private extension MermaidSVGGate {
     }
 
     /// Validates `url(#...)` (optionally quoted) starting right after `url(`.
+    ///
+    /// Whatever this skips is never inspected again by the caller, so the fragment must not be
+    /// able to contain a quote, whitespace, newline, bracket or comment.
     static func endOfFragmentURL(_ bytes: ArraySlice<UInt8>, afterOpenParen start: Int) -> Int? {
         var i = start
         while i < bytes.endIndex, isWhitespace(bytes[i]) { i += 1 }
@@ -366,27 +386,16 @@ private extension MermaidSVGGate {
         guard i < bytes.endIndex, bytes[i] == UInt8(ascii: "#") else { return nil }
         i += 1
 
-        if let quote {
-            while i < bytes.endIndex, bytes[i] != quote {
-                if bytes[i] == UInt8(ascii: "\\") { return nil }
-                i += 1
-            }
-            guard i < bytes.endIndex else { return nil }
-            i += 1
-            while i < bytes.endIndex, isWhitespace(bytes[i]) { i += 1 }
-            guard i < bytes.endIndex, bytes[i] == UInt8(ascii: ")") else { return nil }
-            return i + 1
-        }
+        let idStart = i
+        while i < bytes.endIndex, isFragmentIDByte(bytes[i]) { i += 1 }
+        guard i > idStart else { return nil }
 
-        while i < bytes.endIndex, bytes[i] != UInt8(ascii: ")") {
-            let byte = bytes[i]
-            if byte == UInt8(ascii: "\"") || byte == UInt8(ascii: "'")
-                || byte == UInt8(ascii: "(") || byte == UInt8(ascii: "\\") {
-                return nil
-            }
+        if let quote {
+            guard i < bytes.endIndex, bytes[i] == quote else { return nil }
             i += 1
         }
-        guard i < bytes.endIndex else { return nil }
+        while i < bytes.endIndex, isWhitespace(bytes[i]) { i += 1 }
+        guard i < bytes.endIndex, bytes[i] == UInt8(ascii: ")") else { return nil }
         return i + 1
     }
 
@@ -519,6 +528,12 @@ private extension MermaidSVGGate {
     static func isAttributeNameByte(_ byte: UInt8) -> Bool {
         isASCIILetter(byte) || isASCIIDigit(byte)
             || byte == UInt8(ascii: "-") || byte == UInt8(ascii: "_") || byte == UInt8(ascii: ":")
+    }
+
+    static func isFragmentIDByte(_ byte: UInt8) -> Bool {
+        isASCIILetter(byte) || isASCIIDigit(byte)
+            || byte == UInt8(ascii: "-") || byte == UInt8(ascii: "_")
+            || byte == UInt8(ascii: ".") || byte == UInt8(ascii: ":")
     }
 
     static func hexDigitValue(_ byte: UInt8) -> UInt32? {

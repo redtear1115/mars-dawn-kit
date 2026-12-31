@@ -180,6 +180,15 @@ public actor MermaidSVGCache {
         return true
     }
 
+    /// Removes `url` if present, ignoring missing-file races while rethrowing other errors.
+    static func removeItemIfPresent(at url: URL) throws {
+        do {
+            try FileManager.default.removeItem(at: url)
+        } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
+            return
+        }
+    }
+
     /// Removes all `*.mdsvg` cache files in the cache directory, leaving unrelated files untouched.
     public func removeAll() throws {
         let urls: [URL]
@@ -192,7 +201,7 @@ public actor MermaidSVGCache {
             guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
                   (attributes[.type] as? FileAttributeType) == .typeRegular
             else { continue }
-            try FileManager.default.removeItem(at: url)
+            try Self.removeItemIfPresent(at: url)
         }
     }
 

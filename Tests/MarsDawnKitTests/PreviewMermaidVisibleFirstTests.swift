@@ -253,6 +253,235 @@ struct PreviewMermaidVisibleFirstTests {
         #expect(abs(afterTop - beforeTop) <= 2.0, "anchor shifted from \(beforeTop) to \(afterTop)")
     }
 
+    private struct HeavyDocument {
+        let html: String
+        let lineCount: Int
+        let headingLines: [Int]
+    }
+
+    private struct ScrollPreservationRun {
+        let renderedAtScroll: Int
+        let scrollDelta: Double
+        let beforeTop: Double
+        let afterTop: Double
+        let renderedAfterIdle: Int
+        let wrapperScrolled: Bool
+    }
+
+    private static let firstVisibleChildJS = """
+    const firstVisibleChild = (root) => {
+      for (const child of root.children) {
+        if (child.getBoundingClientRect().bottom > 0) return child;
+      }
+      return null;
+    };
+    """
+
+    private func loadedVisibleFirstPreview(height: CGFloat = 600) async throws -> PreviewWKWebView {
+        let webView = try await loadedPreview(height: height)
+        _ = try await webView.evaluateJavaScript(PreviewWebView.visibleFirstDiagramsScript)
+        return webView
+    }
+
+    private func heavySectionsDocument(sectionCount: Int = 8, nodeCount: Int = 60) -> HeavyDocument {
+        var lines: [String] = []
+        var headingLines: [Int] = []
+        for section in 0..<sectionCount {
+            if !lines.isEmpty { lines.append("") }
+            headingLines.append(lines.count + 1)
+            lines.append("## Heavy Section \(section)")
+            for paragraph in 0..<4 {
+                lines.append("")
+                lines.append("Section \(section) paragraph \(paragraph) with prose separating rendered diagrams.")
+            }
+            lines.append("")
+            lines.append("```mermaid")
+            lines.append("flowchart TD")
+            for node in 0..<(nodeCount - 1) {
+                lines.append("  S\(section)N\(node)[Sec \(section) Node \(node)] --> S\(section)N\(node + 1)[Sec \(section) Node \(node + 1)]")
+            }
+            lines.append("```")
+        }
+        let markdown = lines.joined(separator: "\n") + "\n"
+        return HeavyDocument(
+            html: MarkdownRenderer.render(markdown),
+            lineCount: lines.count,
+            headingLines: headingLines
+        )
+    }
+
+    private func parseScrollPreservationRun(_ raw: Any?) throws -> ScrollPreservationRun {
+        let dict = try #require(raw as? [String: Any])
+        return ScrollPreservationRun(
+            renderedAtScroll: try #require(dict["renderedAtScroll"] as? Int),
+            scrollDelta: try #require(dict["scrollDelta"] as? Double),
+            beforeTop: try #require(dict["beforeTop"] as? Double),
+            afterTop: try #require(dict["afterTop"] as? Double),
+            renderedAfterIdle: try #require(dict["renderedAfterIdle"] as? Int),
+            wrapperScrolled: (dict["wrapperScrolled"] as? Bool) ?? true
+        )
+    }
+
+    private func assertScrollPreserved(_ run: ScrollPreservationRun, expectedCount: Int) {
+        #expect(run.renderedAtScroll < expectedCount, "positive control: scrolled while rendering (\(run.renderedAtScroll)/\(expectedCount))")
+        #expect(abs(run.scrollDelta + 700) <= 10, "positive control: user scroll moved ~700px; got \(run.scrollDelta)")
+        #expect(run.renderedAfterIdle == expectedCount)
+        #expect(abs(run.afterTop - run.beforeTop) <= 2.0, "anchor shifted from \(run.beforeTop) to \(run.afterTop)")
+    }
+
+    @Test func userScrollDuringRenderingIsNotSnappedBack() async throws {
+        let webView = try await loadedVisibleFirstPreview()
+        let doc = heavySectionsDocument()
+        let targetLine = Int(Double(doc.lineCount) * 0.75)
+
+        let raw = try await webView.callAsyncJavaScript(
+            """
+            \(Self.firstVisibleChildJS)
+            const root = document.getElementById("content");
+            let resolveFirst;
+            const firstRendered = new Promise((r) => { resolveFirst = r; });
+            const observer = new MutationObserver(() => {
+              if (root.querySelector(".mermaid-block.rendered")) {
+                observer.disconnect();
+                resolveFirst();
+              }
+            });
+            observer.observe(root, { attributes: true, attributeFilter: ["class"], subtree: true });
+            MarsDawn.update(html, lineCount);
+            MarsDawn.scrollToLine(targetLine, false);
+            if (root.querySelector(".mermaid-block.rendered")) {
+              observer.disconnect();
+              resolveFirst();
+            }
+            await firstRendered;
+            await new Promise((r) => setTimeout(r, 300));
+            const renderedAtScroll = root.querySelectorAll(".mermaid-block.rendered").length;
+            const scrollYBefore = window.scrollY;
+            window.scrollBy(0, -700);
+            const scrollDelta = window.scrollY - scrollYBefore;
+            const anchor = firstVisibleChild(root);
+            const beforeTop = anchor ? anchor.getBoundingClientRect().top : null;
+            await MarsDawn.idle();
+            const afterTop = anchor ? anchor.getBoundingClientRect().top : null;
+            return {
+              renderedAtScroll,
+              scrollDelta,
+              beforeTop,
+              afterTop,
+              renderedAfterIdle: root.querySelectorAll(".mermaid-block.rendered svg").length,
+            };
+            """,
+            arguments: ["html": doc.html, "lineCount": doc.lineCount, "targetLine": targetLine],
+            contentWorld: .page
+        )
+        assertScrollPreserved(try parseScrollPreservationRun(raw), expectedCount: 8)
+    }
+
+    @Test func userScrollJustBeforeACorrectionIsNotSnappedBack() async throws {
+        let webView = try await loadedVisibleFirstPreview()
+        let doc = heavySectionsDocument()
+        let targetLine = Int(Double(doc.lineCount) * 0.75)
+
+        let raw = try await webView.callAsyncJavaScript(
+            """
+            \(Self.firstVisibleChildJS)
+            MarsDawn.preloadMermaid();
+            const deadline = performance.now() + 10000;
+            while (typeof window.mermaid?.render !== "function") {
+              if (performance.now() >= deadline) throw new Error("Timed out waiting for window.mermaid.render");
+              await new Promise((r) => setTimeout(r, 20));
+            }
+            const root = document.getElementById("content");
+            const originalRender = window.mermaid.render;
+            let calls = 0, wrapperScrolled = false, renderedAtScroll = -1, scrollDelta = 0, scrollToLineAt = 0;
+            let anchor = null, beforeTop = null;
+            window.mermaid.render = async function (...args) {
+              const callIndex = ++calls;
+              const result = await originalRender.apply(this, args);
+              if (callIndex === 3) {
+                const remaining = 150 - (performance.now() - scrollToLineAt);
+                if (remaining > 0) await new Promise((r) => setTimeout(r, remaining));
+                renderedAtScroll = root.querySelectorAll(".mermaid-block.rendered").length;
+                const scrollYBefore = window.scrollY;
+                window.scrollBy(0, -700);
+                scrollDelta = window.scrollY - scrollYBefore;
+                wrapperScrolled = true;
+                anchor = firstVisibleChild(root);
+                beforeTop = anchor ? anchor.getBoundingClientRect().top : null;
+              }
+              return result;
+            };
+            try {
+              MarsDawn.update(html, lineCount);
+              MarsDawn.scrollToLine(targetLine, false);
+              scrollToLineAt = performance.now();
+              await MarsDawn.idle();
+            } finally {
+              window.mermaid.render = originalRender;
+            }
+            const afterTop = anchor ? anchor.getBoundingClientRect().top : null;
+            return {
+              wrapperScrolled,
+              renderedAtScroll,
+              scrollDelta,
+              beforeTop,
+              afterTop,
+              renderedAfterIdle: root.querySelectorAll(".mermaid-block.rendered svg").length,
+            };
+            """,
+            arguments: ["html": doc.html, "lineCount": doc.lineCount, "targetLine": targetLine],
+            contentWorld: .page
+        )
+        let run = try parseScrollPreservationRun(raw)
+        #expect(run.wrapperScrolled, "positive control: mermaid.render wrapper scrolled")
+        assertScrollPreserved(run, expectedCount: 8)
+    }
+
+    @Test func editorSyncSurvivesVisibleFirstRendering() async throws {
+        let webView = try await loadedVisibleFirstPreview()
+        let doc = heavySectionsDocument()
+        let targetLine = doc.headingLines[doc.headingLines.count - 2]
+
+        let raw = try await webView.callAsyncJavaScript(
+            """
+            MarsDawn.update(html, lineCount);
+            MarsDawn.scrollToLine(targetLine, false);
+            const scrollYBeforeRender = window.scrollY;
+            await MarsDawn.idle();
+            const scrollYAfterRender = window.scrollY;
+            await new Promise((r) => setTimeout(r, 200));
+            const heading = document.querySelector(`#content h2[data-line="${targetLine}"]`);
+            document.documentElement.style.overflowAnchor = "none";
+            const spacer = document.createElement("div");
+            spacer.style.height = "300px";
+            document.body.prepend(spacer);
+            const topBeforeResize = heading ? heading.getBoundingClientRect().top : null;
+            window.dispatchEvent(new Event("resize"));
+            const topAfterResize = heading ? heading.getBoundingClientRect().top : null;
+            return {
+              scrollYBeforeRender,
+              scrollYAfterRender,
+              topBeforeResize,
+              topAfterResize,
+              rendered: document.querySelectorAll("#content .mermaid-block.rendered svg").length,
+            };
+            """,
+            arguments: ["html": doc.html, "lineCount": doc.lineCount, "targetLine": targetLine],
+            contentWorld: .page
+        )
+        let result = try #require(raw as? [String: Any])
+        let scrollYBeforeRender = try #require(result["scrollYBeforeRender"] as? Double)
+        let scrollYAfterRender = try #require(result["scrollYAfterRender"] as? Double)
+        let topBeforeResize = try #require(result["topBeforeResize"] as? Double)
+        let topAfterResize = try #require(result["topAfterResize"] as? Double)
+        let rendered = try #require(result["rendered"] as? Int)
+
+        #expect(rendered == 8)
+        #expect(abs(scrollYAfterRender - scrollYBeforeRender) > 100, "positive control: compensation changed scrollY during rendering")
+        #expect(abs(topBeforeResize - 300) <= 10, "positive control: heading shifted ~300px before resize; got \(topBeforeResize)")
+        #expect(abs(topAfterResize) <= 2.0, "heading should return to top after resize; got \(topAfterResize)")
+    }
+
     @Test func mermaidSVGGateAcceptsRealOutputCorpus() async throws {
         let corpusURL = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()

@@ -279,6 +279,12 @@
       write();
       return;
     }
+    // The reader may have scrolled before the scroll event arrived; catch it before the
+    // correction below moves scrollY and hides it.
+    if (performance.now() >= suppressScrollUntil && !(toggleFrame && lastSyncedLine)
+        && Math.abs(window.scrollY - seenScrollY) >= 1) {
+      userScrolled();
+    }
     const rootStyle = document.documentElement.style;
     const prevAnchor = rootStyle.overflowAnchor;
     rootStyle.overflowAnchor = "none";
@@ -295,12 +301,19 @@
       }
       write();
       if (anchor && anchor.isConnected) {
-        const delta = anchor.getBoundingClientRect().top - before;
+        const delta = anchor.getBoundingClientRect().top - before + compensationRemainder;
+        const scrollBefore = window.scrollY;
         if (Math.abs(delta) >= 1) {
-          suppressScrollUntil = performance.now() + 120;
           window.scrollBy(0, delta);
         }
+        const leftover = delta - (window.scrollY - scrollBefore);
+        compensationRemainder = Math.abs(leftover) < 1 ? leftover : 0;
+      } else {
+        compensationRemainder = 0;
       }
+      // Match our own correction by position in the scroll listener instead of suppressing
+      // scroll events for a time window (which would swallow user scrolls during long batches).
+      compensatedScrollY = seenScrollY = window.scrollY;
     } finally {
       rootStyle.overflowAnchor = prevAnchor;
     }
@@ -740,7 +753,17 @@
   let lineCount = 1;
   let suppressScrollUntil = 0;
   let lastSyncedLine = null;
+  let seenScrollY = 0;  // position at the last scroll event or the last scroll this code made
+  let compensatedScrollY = null;  // where keepingPosition left the page
+  let compensationRemainder = 0;  // sub-pixel leftover carried into the next correction
   let scrollFrame = 0;
+
+  function scrollPageTo(y) {
+    suppressScrollUntil = performance.now() + 120;
+    window.scrollTo(0, y);
+    seenScrollY = window.scrollY;
+    compensationRemainder = 0;
+  }
 
   function invalidateAnchors() {
     anchors = null;
@@ -833,8 +856,7 @@
     lastSyncedLine = { line, atEnd };
     const target = atEnd ? maxScroll() : Math.min(maxScroll(), topForLine(line));
     if (Math.abs(window.scrollY - target) < 1) return;
-    suppressScrollUntil = performance.now() + 120;
-    window.scrollTo(0, target);
+    scrollPageTo(target);
   }
 
   function reapplySync() {
@@ -867,8 +889,7 @@
     invalidateAnchors();
     if (position) {
       const target = position.atEnd ? maxScroll() : Math.min(maxScroll(), topForLine(position.line));
-      suppressScrollUntil = performance.now() + 120;
-      window.scrollTo(0, target);
+      scrollPageTo(target);
     } else {
       reapplySync();
     }
@@ -876,10 +897,9 @@
     return scale;
   }
 
-  window.addEventListener("scroll", () => {
-    if (performance.now() < suppressScrollUntil) return;
-    if (toggleFrame && lastSyncedLine) return;  // a toggle's clamp: its frame re-syncs (see scheduleResync)
+  function userScrolled() {
     lastSyncedLine = null;  // the user took over; don't snap back on the next update
+    compensationRemainder = 0;
     if (scrollFrame) return;
     scrollFrame = requestAnimationFrame(() => {
       scrollFrame = 0;
@@ -888,6 +908,17 @@
         window.webkit.messageHandlers.scrollSync.postMessage({ line: lineForTop(window.scrollY), atEnd });
       } catch (_) {}
     });
+  }
+
+  window.addEventListener("scroll", () => {
+    const y = window.scrollY;
+    const compensated = compensatedScrollY !== null && Math.abs(y - compensatedScrollY) < 1;
+    seenScrollY = y;
+    if (!compensated) compensatedScrollY = null;
+    if (performance.now() < suppressScrollUntil) return;
+    if (compensated) return;  // keepingPosition's own correction, not the user
+    if (toggleFrame && lastSyncedLine) return;  // a toggle's clamp: its frame re-syncs (see scheduleResync)
+    userScrolled();
   }, { passive: true });
 
   window.addEventListener("resize", () => {
@@ -1909,8 +1940,7 @@
   function whenIdle() { return pendingWork.then(() => 1); }
 
   function restoreScroll(y) {
-    suppressScrollUntil = performance.now() + 120;
-    window.scrollTo(0, y);
+    scrollPageTo(y);
   }
 
   // A callout's default title is CSS generated content (#135): the host's wording reaches the

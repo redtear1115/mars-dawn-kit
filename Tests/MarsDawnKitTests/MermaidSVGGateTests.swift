@@ -35,8 +35,12 @@ struct MermaidSVGGateTests {
             <symbol id="sym"><circle cx="5" cy="5" r="4"/></symbol></defs>\
             <path d="M0 0 L10 10" marker-end="url(#arrow)" filter="url('#drop-shadow')" \
             clip-path='url("#clip")' fill="url(#grad)"/>\
-            <use href="#sym" x="1" y="2"/><use xlink:href="#sym" x="3" y="4"/></svg>
+            <text><textPath href="#p1">a</textPath><textPath xlink:href="#p1">b</textPath></text></svg>
             """
+        ),
+        Case(
+            name: "fragment url with padded whitespace and allowed id punctuation",
+            svg: "<svg><rect fill=\"url( '#a-b_c.d:1' )\" filter=\"url( #a )\"/></svg>"
         ),
         Case(
             name: "style element with safe mermaid css",
@@ -104,6 +108,8 @@ struct MermaidSVGGateTests {
         Case(name: "input element", svg: "<svg><input/></svg>"),
         Case(name: "math element", svg: "<svg><math></math></svg>"),
         Case(name: "wrong case foreignObject", svg: "<svg><foreignobject></foreignobject></svg>"),
+        Case(name: "use element with fragment href", svg: "<svg><use href=\"#a\"/></svg>"),
+        Case(name: "nested use inside defs", svg: "<svg><defs><g id=\"a\"><use href=\"#b\"/></g></defs></svg>"),
 
         // Event handlers and disallowed attributes
         Case(name: "onload attribute", svg: "<svg onload=\"alert(1)\"></svg>"),
@@ -114,13 +120,13 @@ struct MermaidSVGGateTests {
         Case(name: "non-w3 xmlns:xlink", svg: "<svg xmlns:xlink=\"https://evil.example/xlink\"></svg>"),
         Case(name: "unknown xmlns prefix", svg: "<svg xmlns:foo=\"http://www.w3.org/2000/svg\"></svg>"),
         Case(name: "bare xmlns", svg: "<svg xmlns></svg>"),
-        Case(name: "bare href", svg: "<svg><use href/></svg>"),
-        Case(name: "external href", svg: "<svg><use href=\"https://evil.example/x.svg#a\"/></svg>"),
-        Case(name: "external xlink:href", svg: "<svg><use xlink:href=\"https://evil.example/x.svg#a\"/></svg>"),
-        Case(name: "javascript href", svg: "<svg><use href=\"javascript:alert(1)\"/></svg>"),
-        Case(name: "data href", svg: "<svg><use href=\"data:image/svg+xml,<svg/>\"/></svg>"),
-        Case(name: "relative href", svg: "<svg><use href=\"local.svg#a\"/></svg>"),
-        Case(name: "leading space before hash in href", svg: "<svg><use href=\" #a\"/></svg>"),
+        Case(name: "bare href", svg: "<svg><text><textPath href></textPath></text></svg>"),
+        Case(name: "external href", svg: "<svg><text><textPath href=\"https://evil.example/x.svg#a\"></textPath></text></svg>"),
+        Case(name: "external xlink:href", svg: "<svg><text><textPath xlink:href=\"https://evil.example/x.svg#a\"></textPath></text></svg>"),
+        Case(name: "javascript href", svg: "<svg><text><textPath href=\"javascript:alert(1)\"></textPath></text></svg>"),
+        Case(name: "data href", svg: "<svg><text><textPath href=\"data:image/svg+xml,<svg/>\"></textPath></text></svg>"),
+        Case(name: "relative href", svg: "<svg><text><textPath href=\"local.svg#a\"></textPath></text></svg>"),
+        Case(name: "leading space before hash in href", svg: "<svg><text><textPath href=\" #a\"></textPath></text></svg>"),
 
         // Attribute syntax
         Case(name: "unquoted attribute value", svg: "<svg id=foo></svg>"),
@@ -190,6 +196,48 @@ struct MermaidSVGGateTests {
         Case(name: "attribute value tab-obfuscated javascript", svg: "<svg data-x=\"java&#9;script:alert(1)\"></svg>"),
         Case(name: "attribute value vbscript scheme", svg: "<svg data-x=\"vbscript:msgbox(1)\"></svg>"),
         Case(name: "attribute value data scheme", svg: "<svg data-x=\"data:text/html,hi\"></svg>"),
+
+        // CSS comment/string bypass and fragment URL grammar
+        Case(
+            name: "style comment url quote bypass with background-image",
+            svg: ##"<svg><style>/*url("#*/#p{background-image:url(https://example.invalid/x)!important;display:none}/*")*/</style></svg>"##
+        ),
+        Case(
+            name: "style comment url quote bypass with @import",
+            svg: ##"<svg><style>/*url("#*/@import url(https://example.invalid/a.css);/*")*/</style></svg>"##
+        ),
+        Case(
+            name: "style attr comment url quote bypass",
+            svg: ##"<svg><rect style='/*url("#*/background:url(https://example.invalid/x);/*")*/'/></svg>"##
+        ),
+        Case(name: "style comment only", svg: "<svg><style>/* x */a{fill:red}</style></svg>"),
+        Case(name: "style attr comment only", svg: "<svg><rect style=\"/* x */fill:red\"/></svg>"),
+        Case(name: "style entity-encoded comment opener", svg: "<svg><style>/&#42; x */a{fill:red}</style></svg>"),
+        Case(name: "presentation attr comment", svg: "<svg><rect fill=\"/**/red\"/></svg>"),
+        Case(
+            name: "style css string single-quoted url bypass",
+            svg: ##"<svg><style>a{content:"url('#";background:url(https://example.invalid/x);quotes:"')"}</style></svg>"##
+        ),
+        Case(
+            name: "style css string double-quoted url bypass",
+            svg: ##"<svg><style>a{content:'url("#';background:url(https://example.invalid/x);quotes:'")'}</style></svg>"##
+        ),
+        Case(
+            name: "style css string uppercase URL bypass",
+            svg: ##"<svg><style>a{content:"URL('#";background:URL(https://example.invalid/x);quotes:"')"}</style></svg>"##
+        ),
+        Case(
+            name: "style attr css string entity-quoted url bypass",
+            svg: ##"<svg><rect style='content:"url(&#39;#";background:url(https://example.invalid/x);quotes:"&#39;)"'/></svg>"##
+        ),
+        Case(name: "quoted fragment with space", svg: ##"<svg><rect fill='url("#a b")'/></svg>"##),
+        Case(name: "quoted fragment with newline", svg: "<svg><rect fill='url(\"#a\nb\")'/></svg>"),
+        Case(name: "quoted fragment with open paren", svg: ##"<svg><rect fill='url("#a(b")'/></svg>"##),
+        Case(name: "quoted fragment with close paren", svg: ##"<svg><rect fill='url("#a)b")'/></svg>"##),
+        Case(name: "quoted empty fragment", svg: ##"<svg><rect fill='url("#")'/></svg>"##),
+        Case(name: "unquoted fragment with space", svg: "<svg><rect fill=\"url(#a b)\"/></svg>"),
+        Case(name: "unquoted fragment with semicolon", svg: "<svg><rect fill=\"url(#a;b)\"/></svg>"),
+        Case(name: "unquoted fragment with comment", svg: "<svg><rect fill=\"url(#a/**/)\"/></svg>"),
 
         // Entities & control characters
         Case(name: "bare ampersand in text", svg: "<svg><text>A & B</text></svg>"),

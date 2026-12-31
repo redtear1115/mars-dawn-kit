@@ -178,6 +178,33 @@ struct MermaidSVGCacheTests {
         #expect(FileManager.default.fileExists(atPath: unrelatedDir.path))
     }
 
+    @Test func removeItemIfPresentHandlesMissingExistingAndPermissionError() throws {
+        let dir = makeTempDirectory()
+        let lockedDir = dir.appendingPathComponent("locked", isDirectory: true)
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: lockedDir.path)
+            try? FileManager.default.removeItem(at: dir)
+        }
+        try FileManager.default.createDirectory(at: lockedDir, withIntermediateDirectories: true)
+
+        let missing = dir.appendingPathComponent("missing.mdsvg")
+        #expect(throws: Never.self) {
+            try MermaidSVGCache.removeItemIfPresent(at: missing)
+        }
+
+        let existing = dir.appendingPathComponent("existing.mdsvg")
+        try Data("x".utf8).write(to: existing)
+        try MermaidSVGCache.removeItemIfPresent(at: existing)
+        #expect(!FileManager.default.fileExists(atPath: existing.path))
+
+        let lockedFile = lockedDir.appendingPathComponent("locked.mdsvg")
+        try Data("x".utf8).write(to: lockedFile)
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: lockedDir.path)
+        #expect(throws: (any Error).self) {
+            try MermaidSVGCache.removeItemIfPresent(at: lockedFile)
+        }
+    }
+
     struct TaintedCase: Sendable, CustomTestStringConvertible {
         let name: String
         let svg: String
