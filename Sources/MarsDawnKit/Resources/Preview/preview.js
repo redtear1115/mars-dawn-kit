@@ -263,6 +263,76 @@
     });
   }
 
+  // Opt-in by the interactive host so diagrams in the viewport draw before offscreen ones.
+  // Export, Quick Look and hosts that don't opt in keep document order.
+  let visibleFirst = false;
+  function setVisibleFirst(on) { visibleFirst = on === true; }
+
+  function isVisibleInViewport(block) {
+    if (!block.isConnected) return false;
+    const rect = block.getBoundingClientRect();
+    return rect.height > 0 && rect.bottom > 0 && rect.top < window.innerHeight;
+  }
+
+  function keepingPosition(write) {
+    if (!visibleFirst || exportMode || window.scrollY === 0) {
+      write();
+      return;
+    }
+    const rootStyle = document.documentElement.style;
+    const prevAnchor = rootStyle.overflowAnchor;
+    rootStyle.overflowAnchor = "none";
+    try {
+      let anchor = null;
+      let before = 0;
+      for (const child of content().children) {
+        const rect = child.getBoundingClientRect();
+        if (rect.bottom > 0) {
+          anchor = child;
+          before = rect.top;
+          break;
+        }
+      }
+      write();
+      if (anchor && anchor.isConnected) {
+        const delta = anchor.getBoundingClientRect().top - before;
+        if (Math.abs(delta) >= 1) {
+          suppressScrollUntil = performance.now() + 120;
+          window.scrollBy(0, delta);
+        }
+      }
+    } finally {
+      rootStyle.overflowAnchor = prevAnchor;
+    }
+  }
+
+  async function renderMermaidVisibleFirst(pairs, root) {
+    try {
+      await (mermaidLoad ? loadMermaid() : afterFirstPaint().then(loadMermaid));
+      const queue = [...pairs];
+      let drewVisible = false;
+      let paintedAfterVisible = false;
+      while (queue.length) {
+        await yieldToFreshTask();
+        let index = queue.findIndex(([block]) => isVisibleInViewport(block));
+        if (index === -1 && drewVisible && !paintedAfterVisible) {
+          paintedAfterVisible = true;
+          await afterFirstPaint();
+          index = queue.findIndex(([block]) => isVisibleInViewport(block));
+        }
+        const pickedVisible = index !== -1;
+        const [block, stale] = queue.splice(pickedVisible ? index : 0, 1)[0];
+        if (pickedVisible) drewVisible = true;
+        try {
+          await renderMermaid(block, stale);
+        } catch (_) {}
+      }
+    } finally {
+      mermaidBatches -= 1;
+      if (!mermaidBatches) root.classList.remove("mermaid-loading");
+    }
+  }
+
   // `mermaid.render()` shares mutable state across calls (a temporary DOM sandbox, an id
   // counter) and isn't meant to run several at once: firing many calls concurrently (as this
   // used to, one per changed diagram) doesn't overlap their work, it serializes it badly, and
@@ -281,6 +351,7 @@
     const root = document.documentElement;
     mermaidBatches += 1;
     root.classList.add("mermaid-loading");
+    if (visibleFirst && !exportMode) return renderMermaidVisibleFirst(pairs, root);
     return pairs.reduce(
       (chain, [block, stale]) => chain.then(() => yieldToFreshTask()).then(() => renderMermaid(block, stale)).catch(() => {}),
       mermaidLoad ? loadMermaid() : afterFirstPaint().then(loadMermaid)
@@ -434,22 +505,26 @@
 
     const cached = svgCache.get(source);
     if (cached) {
-      target.innerHTML = cached;
-      // The SVG a render produced, kept on the block itself (kit #157). Redraw paths read this,
-      // never .mermaid-output's current markup, so a diagram's output is always something this
-      // code produced and never markup a document supplied.
-      block._mdSVG = cached;
-      block.classList.add("rendered");
-      matchSequenceBands(target);
+      keepingPosition(() => {
+        target.innerHTML = cached;
+        // The SVG a render produced, kept on the block itself (kit #157). Redraw paths read this,
+        // never .mermaid-output's current markup, so a diagram's output is always something this
+        // code produced and never markup a document supplied.
+        block._mdSVG = cached;
+        block.classList.add("rendered");
+        matchSequenceBands(target);
+      });
       return;
     }
     // Keep the previous diagram on screen while the edited one renders (no flicker).
     if (placeholderSVG) {
-      target.innerHTML = placeholderSVG;
-      // Only ever another block's `_mdSVG`, so it stays this code's own output; keeping it means a
-      // second failing edit or a theme change still has the last good drawing to show.
-      block._mdSVG = placeholderSVG;
-      block.classList.add("rendered", "stale");
+      keepingPosition(() => {
+        target.innerHTML = placeholderSVG;
+        // Only ever another block's `_mdSVG`, so it stays this code's own output; keeping it means a
+        // second failing edit or a theme change still has the last good drawing to show.
+        block._mdSVG = placeholderSVG;
+        block.classList.add("rendered", "stale");
+      });
     }
     const id = `mermaid-${++renderCounter}`;
     try {
@@ -458,15 +533,17 @@
       // Typing inside a diagram produces many intermediate sources; keep only recent ones.
       if (svgCache.size > 64) svgCache.delete(svgCache.keys().next().value);
       if (!block.isConnected) return;
-      target.innerHTML = svg;
-      block._mdSVG = svg;  // kit #157: see the cached path above.
-      block.classList.add("rendered");
-      matchSequenceBands(target);
-      block.classList.remove("stale", "error");
-      block.removeAttribute("data-error");
-      block.removeAttribute("data-raw-error");
-      block.removeAttribute("data-source-error-line");
-      block.querySelector(".mermaid-error")?.remove();
+      keepingPosition(() => {
+        target.innerHTML = svg;
+        block._mdSVG = svg;  // kit #157: see the cached path above.
+        block.classList.add("rendered");
+        matchSequenceBands(target);
+        block.classList.remove("stale", "error");
+        block.removeAttribute("data-error");
+        block.removeAttribute("data-raw-error");
+        block.removeAttribute("data-source-error-line");
+        block.querySelector(".mermaid-error")?.remove();
+      });
     } catch (err) {
       if (!block.isConnected) return;
       // An invalid diagram never blanks the page or loses its source: the source stays
@@ -475,28 +552,30 @@
       const raw = String(err?.message ?? err);
       const sourceLine = mermaidSourceLine(source, err, raw);
       const { text: message, docLine } = mapMermaidLineToDocument(raw, sourceLine, block.getAttribute("data-line"));
-      block.classList.add("error");
-      // Kept unmapped so `remapMermaidError` can redo the mapping after an edit above this
-      // block moves its `data-line`, without re-rendering the diagram.
-      block.setAttribute("data-raw-error", raw);
-      if (sourceLine !== null) block.setAttribute("data-source-error-line", String(sourceLine));
-      else block.removeAttribute("data-source-error-line");
-      // PDF export reads this back (DocumentExporter.diagramErrors) and keeps it uncapped.
-      block.setAttribute("data-error", message);
-      let note = block.querySelector(".mermaid-error");
-      if (!note) {
-        note = document.createElement("div");
-        note.className = "mermaid-error";
-        note.setAttribute("role", "note");
-        block.appendChild(note);
-      }
-      note.textContent = truncateMessage(message);
-      if (docLine !== null) {
-        note.setAttribute("data-doc-line", String(docLine));
-      } else {
-        note.removeAttribute("data-doc-line");
-      }
-      if (!placeholderSVG) block.classList.remove("rendered");
+      keepingPosition(() => {
+        block.classList.add("error");
+        // Kept unmapped so `remapMermaidError` can redo the mapping after an edit above this
+        // block moves its `data-line`, without re-rendering the diagram.
+        block.setAttribute("data-raw-error", raw);
+        if (sourceLine !== null) block.setAttribute("data-source-error-line", String(sourceLine));
+        else block.removeAttribute("data-source-error-line");
+        // PDF export reads this back (DocumentExporter.diagramErrors) and keeps it uncapped.
+        block.setAttribute("data-error", message);
+        let note = block.querySelector(".mermaid-error");
+        if (!note) {
+          note = document.createElement("div");
+          note.className = "mermaid-error";
+          note.setAttribute("role", "note");
+          block.appendChild(note);
+        }
+        note.textContent = truncateMessage(message);
+        if (docLine !== null) {
+          note.setAttribute("data-doc-line", String(docLine));
+        } else {
+          note.removeAttribute("data-doc-line");
+        }
+        if (!placeholderSVG) block.classList.remove("rendered");
+      });
     } finally {
       document.getElementById(`d${id}`)?.remove();
     }
@@ -1870,5 +1949,5 @@
     }
   }
 
-  window.MarsDawn = { update, updateBlocks, setChangeMarks, setLabels, setTheme, setThemes, scrollToLine, setTextScale, setAssetState, setRemoteImageState, restoreScroll, idle, whenIdle, setExportMode, preloadMermaid, collapseAll, expandAll };
+  window.MarsDawn = { update, updateBlocks, setChangeMarks, setLabels, setTheme, setThemes, scrollToLine, setTextScale, setAssetState, setRemoteImageState, restoreScroll, idle, whenIdle, setExportMode, setVisibleFirst, preloadMermaid, collapseAll, expandAll };
 })();
