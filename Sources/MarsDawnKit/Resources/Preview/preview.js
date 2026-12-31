@@ -1030,6 +1030,9 @@
   // set as a property, so it can't become markup. JavaScript's `$` without the `m` flag matches
   // only at the very end.
   const languageTagPattern = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$/;
+  function validContentLanguage(tag) {
+    return typeof tag === "string" && tag.length <= 35 && languageTagPattern.test(tag) && /^ja(-|$)/i.test(tag) ? tag : null;
+  }
   function takeContentLanguage(fragment) {
     const first = fragment.firstChild;
     if (!first || first.nodeType !== Node.ELEMENT_NODE || first.localName !== "md-content-lang"
@@ -1037,8 +1040,7 @@
       return null;
     }
     first.remove();
-    const tag = first.getAttribute("data-lang");
-    return tag.length <= 35 && languageTagPattern.test(tag) && /^ja(-|$)/i.test(tag) ? tag : null;
+    return validContentLanguage(first.getAttribute("data-lang"));
   }
 
 
@@ -1501,64 +1503,103 @@
     return block && content().contains(block) ? block : closed;
   }
 
-  function update(html, lines) {
-    if (lines) lineCount = lines;
-    invalidateAnchors();
-    const root = content();
-    const { language, incoming } = parseBlocks(html);
-    if (language) root.lang = language;
-    else root.removeAttribute("lang");
-    const empty = root.children.length === 0;
-    if (empty) unkeyed = null;
-    else keyUnkeyedBlocks();
+  // Block-level patch state: `{ revision, records: [{ id, line, html, nodes, lines }] }`.
+  let blockState = null;
 
-    // Pool existing blocks by key so unchanged ones (and their rendered diagrams) are reused.
+  // Marks, while a block is parsed, the elements whose `data-line` came from the renderer. The
+  // name is random so that a document's own raw HTML can't carry it.
+  const relativeLineAttribute = `data-md-line-${Math.random().toString(36).slice(2)}`;
+
+  // Parses one block record's HTML. Each line placeholder (U+0000, `line="R"`: see
+  // LinePlaceholder in BlockModel.swift) becomes `data-line="<line + R>"` where it stands, so
+  // attribute order and DOM match what `update()` builds from the whole document. Raw HTML's own
+  // `data-line` is not a placeholder and never moves.
+  function parseBlockRecord(html, line) {
+    const base = line ?? 0;
+    const expanded = html.replace(/\u0000line="(-?\d+)"/g, (_, digits) =>
+      `data-line="${base + Number(digits)}" ${relativeLineAttribute}="${digits}"`);
+    const template = document.createElement("template");
+    template.innerHTML = expanded;
+    template.content.querySelectorAll(blockedElements).forEach((el) => el.remove());
+    const lines = [];
+    for (const el of template.content.querySelectorAll(`[${relativeLineAttribute}]`)) {
+      lines.push([el, Number(el.getAttribute(relativeLineAttribute))]);
+      el.removeAttribute(relativeLineAttribute);
+    }
+    return { nodes: [...template.content.children], lines };
+  }
+
+  function keyBlockState() {
+    if (!blockState) return;
+    const { records } = blockState;
+    blockState = null;
+    for (const record of records) {
+      const pristine = parseBlockRecord(record.html, record.line).nodes;
+      record.nodes.forEach((node, i) => {
+        if (pristine[i]) node._mdKey = blockKey(pristine[i]);
+      });
+    }
+  }
+
+  function mermaidBlocksIn(el) {
+    return el.classList.contains("mermaid-block") ? [el] : el.querySelectorAll(".mermaid-block");
+  }
+
+  // The page's top-level blocks by key, for reuse.
+  function poolBlocks(root) {
     const pool = new Map();
-    const staleSVGs = [];
     for (const el of [...root.children]) {
       const key = el._mdKey;
       if (!pool.has(key)) pool.set(key, []);
       pool.get(key).push(el);
     }
+    return pool;
+  }
 
-    const fragment = document.createDocumentFragment();
-    const fresh = [];
-    for (const el of incoming) {
-      if (empty) {
-        fresh.push(el);
-        fragment.appendChild(el);
-        continue;
+  // The pooled block that renders as `el` does, moved to `el`'s line numbers, or undefined.
+  function takeReusable(pool, key, el) {
+    const existing = pool.get(key)?.shift();
+    if (!existing) return undefined;
+    copyLineNumbers(el, existing);
+    // The block is reused as-is (its diagram doesn't re-render), but an edit above it can
+    // still have moved its `data-line`, which a stored error's mapped line has to follow.
+    for (const block of mermaidBlocksIn(existing)) remapMermaidError(block);
+    return existing;
+  }
+
+  // A patch with no base (the host's first one, or after `update()` or a refused patch) holds
+  // every block. Blocks already on the page are still reused, as `update()` would, so their
+  // diagrams and folds stay. Changes `record` to name the elements that are kept.
+  function reuseBlocks(record, pool, fresh) {
+    record.nodes = record.nodes.map((node) => {
+      const key = blockKey(node);
+      const existing = takeReusable(pool, key, node);
+      if (!existing) {
+        node._mdKey = key;
+        fresh.push(node);
+        return node;
       }
-      const key = blockKey(el);
-      const reusable = pool.get(key);
-      if (reusable && reusable.length) {
-        const existing = reusable.shift();
-        copyLineNumbers(el, existing);
-        // The block is reused as-is (its diagram doesn't re-render), but an edit above it can
-        // still have moved its `data-line`, which a stored error's mapped line has to follow.
-        const reusedBlocks = existing.classList.contains("mermaid-block")
-          ? [existing]
-          : existing.querySelectorAll(".mermaid-block");
-        for (const block of reusedBlocks) remapMermaidError(block);
-        fragment.appendChild(existing);
-      } else {
-        el._mdKey = key;
-        fresh.push(el);
-        fragment.appendChild(el);
-      }
+      // The same order `copyLineNumbers` pairs them in.
+      const from = [node, ...node.querySelectorAll("[data-line]")];
+      const to = [existing, ...existing.querySelectorAll("[data-line]")];
+      const moved = new Map(from.map((el, i) => [el, to[i]]));
+      record.lines = record.lines.map(([el, relative]) => [moved.get(el) ?? el, relative]);
+      return existing;
+    });
+  }
+
+  // The last drawn SVG of each diagram among `elements`, for the blocks that replace them.
+  function staleDiagramSVGs(elements) {
+    const svgs = [];
+    for (const el of elements) {
+      if (!el.classList.contains("mermaid-block")) continue;
+      const svg = el._mdSVG;  // kit #157: the SVG this code produced, not .mermaid-output's markup.
+      if (svg) svgs.push(svg);
     }
-    for (const leftovers of pool.values()) {
-      for (const el of leftovers) {
-        if (el.classList.contains("mermaid-block")) {
-          const svg = el._mdSVG;  // kit #157: the SVG this code produced, not .mermaid-output's markup.
-          if (svg) staleSVGs.push(svg);
-        }
-      }
-    }
+    return svgs;
+  }
 
-    if (empty) unkeyed = { html, blocks: fresh };
-    root.replaceChildren(fragment);
-
+  function finishUpdate(fresh, staleSVGs) {
     refreshRemoteBar();
     const pending = [];
     const highlightBudget = { used: highlightedChars() };
@@ -1585,6 +1626,143 @@
         scheduleTallCheck();
       });
     }
+  }
+
+  function updateBlocks(patch) {
+    if (!patch || typeof patch !== "object" || !Array.isArray(patch.ops)) return false;
+    if (patch.base !== null && blockState?.revision !== patch.base) return false;
+    const prevRecords = patch.base === null ? [] : (blockState?.records ?? []);
+
+    // Validate every op before touching state or the DOM.
+    const used = new Set();
+    for (const op of patch.ops) {
+      if (Array.isArray(op)) {
+        const [from, count, lineDelta] = op;
+        if (!Number.isInteger(from) || !Number.isInteger(count) || !Number.isInteger(lineDelta)) return false;
+        if (from < 0 || count < 0 || from + count > prevRecords.length) return false;
+        for (let k = from; k < from + count; k++) {
+          if (used.has(k)) return false;
+          used.add(k);
+        }
+      } else if (!op || typeof op !== "object" || typeof op.html !== "string") {
+        return false;
+      }
+    }
+
+    invalidateAnchors();
+    if (patch.lines) lineCount = patch.lines;
+    const root = content();
+    let pool = null;
+    if (patch.base === null && root.children.length) {
+      keyUnkeyedBlocks();
+      keyBlockState();
+      pool = poolBlocks(root);
+    }
+    const language = validContentLanguage(patch.language);
+    if (language) root.lang = language;
+    else root.removeAttribute("lang");
+    unkeyed = null;
+
+    const nextRecords = [];
+    const fresh = [];
+    const keptNodes = new Set();
+    for (const op of patch.ops) {
+      if (Array.isArray(op)) {
+        const [from, count, lineDelta] = op;
+        for (let k = from; k < from + count; k++) {
+          const record = prevRecords[k];
+          if (lineDelta !== 0) {
+            record.line = (record.line ?? 0) + lineDelta;
+            for (const [el, relative] of record.lines) {
+              el.setAttribute("data-line", String(record.line + relative));
+            }
+            for (const node of record.nodes) {
+              for (const block of mermaidBlocksIn(node)) remapMermaidError(block);
+            }
+          }
+          for (const node of record.nodes) keptNodes.add(node);
+          nextRecords.push(record);
+        }
+      } else {
+        const parsed = parseBlockRecord(op.html, op.line);
+        const record = { id: op.id, line: op.line, html: op.html, nodes: parsed.nodes, lines: parsed.lines };
+        if (pool) reuseBlocks(record, pool, fresh);
+        else fresh.push(...record.nodes);
+        for (const node of record.nodes) keptNodes.add(node);
+        nextRecords.push(record);
+      }
+    }
+
+    const staleSVGs = staleDiagramSVGs([...root.children].filter((el) => !keptNodes.has(el)));
+
+    const desiredNodes = [];
+    const desiredSet = new Set();
+    for (const record of nextRecords) {
+      for (const node of record.nodes) {
+        desiredNodes.push(node);
+        desiredSet.add(node);
+      }
+    }
+    for (const child of [...root.childNodes]) {
+      if (!desiredSet.has(child)) child.remove();
+    }
+    let cursor = root.firstElementChild;
+    for (const node of desiredNodes) {
+      if (node === cursor) {
+        cursor = cursor.nextElementSibling;
+      } else {
+        root.insertBefore(node, cursor);
+      }
+    }
+
+    blockState = { revision: patch.revision, records: nextRecords };
+    finishUpdate(fresh, staleSVGs);
+    return true;
+  }
+
+  function update(html, lines) {
+    if (lines) lineCount = lines;
+    invalidateAnchors();
+    const root = content();
+    const { language, incoming } = parseBlocks(html);
+    if (language) root.lang = language;
+    else root.removeAttribute("lang");
+    const empty = root.children.length === 0;
+    if (empty) {
+      unkeyed = null;
+      blockState = null;
+    } else {
+      keyUnkeyedBlocks();
+      keyBlockState();
+    }
+
+    // Pool existing blocks by key so unchanged ones (and their rendered diagrams) are reused.
+    const pool = poolBlocks(root);
+
+    const fragment = document.createDocumentFragment();
+    const fresh = [];
+    for (const el of incoming) {
+      if (empty) {
+        fresh.push(el);
+        fragment.appendChild(el);
+        continue;
+      }
+      const key = blockKey(el);
+      const existing = takeReusable(pool, key, el);
+      if (existing) {
+        fragment.appendChild(existing);
+      } else {
+        el._mdKey = key;
+        fresh.push(el);
+        fragment.appendChild(el);
+      }
+    }
+    const staleSVGs = staleDiagramSVGs([...pool.values()].flat());
+
+    if (empty) unkeyed = { html, blocks: fresh };
+    root.replaceChildren(fragment);
+
+    finishUpdate(fresh, staleSVGs);
   }
 
   // Redraw diagrams in place (keeps scroll position); old SVGs stay visible until replaced.
@@ -1679,5 +1857,5 @@
     }
   }
 
-  window.MarsDawn = { update, setChangeMarks, setLabels, setTheme, setThemes, scrollToLine, setTextScale, setAssetState, setRemoteImageState, restoreScroll, idle, whenIdle, setExportMode, preloadMermaid, collapseAll, expandAll };
+  window.MarsDawn = { update, updateBlocks, setChangeMarks, setLabels, setTheme, setThemes, scrollToLine, setTextScale, setAssetState, setRemoteImageState, restoreScroll, idle, whenIdle, setExportMode, preloadMermaid, collapseAll, expandAll };
 })();

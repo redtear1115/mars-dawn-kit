@@ -75,6 +75,30 @@ public enum MarkdownRenderer {
         public let fallback: FallbackReason?
     }
 
+    /// One top-level HTML unit produced in block mode, its lines `LinePlaceholder`s relative to `startLine`.
+    struct RenderedUnit: Sendable {
+        let kind: BlockModel.Kind
+        let startLine: Int?
+        let html: String
+    }
+
+    /// Block-mode render output consumed by `BlockModel`.
+    struct BlockRenderResult: Sendable {
+        let units: [RenderedUnit]
+        let fallback: FallbackReason?
+        let language: String?
+    }
+
+    /// Renders `markdown` into top-level units whose line attributes are relative placeholders.
+    static func renderUnits(_ markdown: String, options: Options = Options()) -> BlockRenderResult {
+        if let maxBytes = options.parseLimits.maxBytes, markdown.utf8.count > maxBytes {
+            let unit = RenderedUnit(kind: .sourceFallback, startLine: 1, html: sourceFallbackHTML(markdown, relativeLine: true))
+            return BlockRenderResult(units: [unit], fallback: .tooLarge, language: nil)
+        }
+        let (units, fallback) = renderSplitUnits(markdown, options: options)
+        return BlockRenderResult(units: units, fallback: fallback, language: ContentLanguage.detect(markdown: markdown))
+    }
+
     /// Renders `markdown` to HTML. A document larger than `options.maxBytes` renders as its
     /// escaped source in a `pre.source-fallback`. So does a document nested too deeply to
     /// render safely, except that its front matter, if any, still renders as usual and the
@@ -115,24 +139,47 @@ public enum MarkdownRenderer {
     /// Splits off the front matter, lifts the math out and renders what is left. Parses, so it
     /// blocks unless it is already on a parsing worker.
     private static func renderSplit(_ markdown: String, options: Options) -> RenderResult {
+        renderSplit(markdown, options: options, blockMode: false, html: { $0.html }, render: { outcome, split in
+            renderResult(outcome, split: split, options: options)
+        })
+    }
+
+    /// The same, collecting top-level units in block mode.
+    private static func renderSplitUnits(_ markdown: String, options: Options) -> (units: [RenderedUnit], fallback: FallbackReason?) {
+        renderSplit(markdown, options: options, blockMode: true, html: { $0.units.map(\.html).joined() }, render: { outcome, split in
+            renderBlockResult(outcome, split: split, options: options)
+        })
+    }
+
+    /// The guards against leaked placeholders, shared by both modes. `html` is the page that
+    /// `render`'s output stands for.
+    private static func renderSplit<Output: Sendable>(
+        _ markdown: String,
+        options: Options,
+        blockMode: Bool,
+        html: (Output) -> String,
+        render: @escaping @Sendable (ParseOutcome, SplitSource) -> Output
+    ) -> Output {
         var extractMath = true
         var extractFootnotes = true
         while true {
-            let split = SplitSource(markdown, options: options, extractMath: extractMath, extractFootnotes: extractFootnotes)
+            let split = SplitSource(markdown, options: options, extractMath: extractMath, extractFootnotes: extractFootnotes,
+                                    relativeLine: blockMode)
             let result = MarkdownParsing.withDocument(split.parsedBody, options: options.parseLimits, reuseInSession: true) { outcome in
-                renderResult(outcome, split: split, options: options)
+                render(outcome, split)
             }
+            let page = html(result)
             // Defence in depth (#187): a placeholder the parse split apart is never expanded, so its
             // pieces would reach the page, different on every render (the nonce is random). When this
             // extraction made placeholders and more placeholder scalars came out than went in, render
             // again with the math left as source text. Costs nothing for a document without math.
             // A leak is a piece of this extraction's random nonce in the output (a placeholder cut
             // short keeps most of it; 8 hex digits cannot occur by chance), or more scalars than the
-            // whole source holds (front matter included, as `result.html` renders it).
+            // whole source holds (front matter included, as the page renders it).
             let nonce = split.math.nonce
             if extractMath, split.math.expressionCount > 0,
-               result.html.contains(nonce.prefix(8)) || result.html.contains(nonce.suffix(8))
-                || placeholderScalarCount(result.html) > placeholderScalarCount(markdown) {
+               page.contains(nonce.prefix(8)) || page.contains(nonce.suffix(8))
+                || placeholderScalarCount(page) > placeholderScalarCount(markdown) {
                 extractMath = false
                 continue
             }
@@ -140,7 +187,7 @@ public enum MarkdownRenderer {
             // (inside code, say) would show U+E002 ... U+E003 and the nonce. Render again with the
             // footnotes left as the source text they are to a parser that has none (a definition
             // is escaped so that it is not read as a link reference definition).
-            if extractFootnotes, leaks(split.footnotes, in: result.html) {
+            if extractFootnotes, leaks(split.footnotes, in: page) {
                 extractFootnotes = false
                 continue
             }
@@ -201,6 +248,8 @@ public enum MarkdownRenderer {
     private struct SplitSource: Sendable {
         /// The rendered front matter, or "" when there is none.
         let frontMatterHTML: String
+        /// The 1-based start line of the front matter, or nil when there is none.
+        let frontMatterStartLine: Int?
         /// The body as written. This, not `parsedBody`, is what the source fallback shows.
         let body: String
         /// `body` with its math swapped for placeholders: the source that is parsed. Has the
@@ -212,13 +261,15 @@ public enum MarkdownRenderer {
         let footnotes: FootnoteExtraction
         let bodyLineOffset: Int
 
-        init(_ markdown: String, options: Options, extractMath: Bool = true, extractFootnotes: Bool = true) {
+        init(_ markdown: String, options: Options, extractMath: Bool = true, extractFootnotes: Bool = true, relativeLine: Bool = false) {
             let (frontMatter, body, offset) = FrontMatter.split(markdown)
             if let frontMatter {
-                frontMatterHTML = MarkdownRenderer.frontMatterHTML(frontMatter, label: options.frontMatterLabel)
+                frontMatterHTML = MarkdownRenderer.frontMatterHTML(frontMatter, label: options.frontMatterLabel, relativeLine: relativeLine)
+                frontMatterStartLine = frontMatter.lineRange.lowerBound
                 self.body = String(body)
             } else {
                 frontMatterHTML = ""
+                frontMatterStartLine = nil
                 self.body = markdown
             }
             math = extractMath
@@ -256,6 +307,43 @@ public enum MarkdownRenderer {
         case .tooComplex:
             return sourceFallback(split, reason: .tooComplex)
         }
+    }
+
+    private static func renderBlockResult(_ outcome: ParseOutcome, split: SplitSource, options: Options) -> (units: [RenderedUnit], fallback: FallbackReason?) {
+        var units: [RenderedUnit] = []
+        if let startLine = split.frontMatterStartLine {
+            units.append(RenderedUnit(kind: .frontMatter, startLine: startLine, html: split.frontMatterHTML))
+        }
+        switch outcome {
+        case .document(let document):
+            let escapes = EscapeMap(source: split.parsedBody, document: document, limits: options.parseLimits)
+            var visitor = HTMLVisitor(options: options, lineOffset: split.bodyLineOffset, math: split.math, footnotes: split.footnotes,
+                                      source: split.parsedBody, escapes: escapes, blockMode: true)
+            _ = visitor.visit(document)
+            units.append(contentsOf: visitor.units)
+            let footnotes = footnotesHTML(split, options: options)
+            if !footnotes.isEmpty {
+                units.append(RenderedUnit(kind: .footnotes, startLine: nil, html: footnotes))
+            }
+            return (units, nil)
+        case .tooDeep(let depth):
+            return sourceFallbackUnits(units, split: split, reason: .tooDeep(depth: depth))
+        case .tooLarge:
+            return sourceFallbackUnits(units, split: split, reason: .tooLarge)
+        case .tooComplex:
+            return sourceFallbackUnits(units, split: split, reason: .tooComplex)
+        }
+    }
+
+    private static func sourceFallbackUnits(
+        _ prefixUnits: [RenderedUnit],
+        split: SplitSource,
+        reason: FallbackReason
+    ) -> (units: [RenderedUnit], fallback: FallbackReason?) {
+        var units = prefixUnits
+        let startLine = split.bodyLineOffset + 1
+        units.append(RenderedUnit(kind: .sourceFallback, startLine: startLine, html: sourceFallbackHTML(split.body, firstLine: startLine, relativeLine: true)))
+        return (units, reason)
     }
 
     /// The footnotes section after the body, or "" when there are none (#44). It carries no
@@ -320,16 +408,17 @@ public enum MarkdownRenderer {
         return RenderResult(html: split.frontMatterHTML + fallback, fallback: reason)
     }
 
-    static func sourceFallbackHTML(_ source: String, firstLine: Int = 1) -> String {
-        #"<pre class="source-fallback" data-line=""# + String(firstLine) + #"">"# + escapeHTML(source) + "</pre>"
+    static func sourceFallbackHTML(_ source: String, firstLine: Int = 1, relativeLine: Bool = false) -> String {
+        let line = relativeLine ? LinePlaceholder.attribute(0) : " data-line=\"\(firstLine)\""
+        return #"<pre class="source-fallback""# + line + ">" + escapeHTML(source) + "</pre>"
     }
 
     /// `<details class="front-matter" data-line="1"><summary>label</summary>`, then a table
     /// of the pairs or a `<pre>` of the inner lines, then `</details>`. Everything taken from
     /// the document or the label is escaped text: no links, no markup, no attributes.
-    static func frontMatterHTML(_ frontMatter: FrontMatter, label: String) -> String {
-        var html = #"<details class="front-matter" data-line=""# + String(frontMatter.lineRange.lowerBound)
-            + #""><summary>"# + frontMatterText(label) + "</summary>"
+    static func frontMatterHTML(_ frontMatter: FrontMatter, label: String, relativeLine: Bool = false) -> String {
+        let line = relativeLine ? LinePlaceholder.attribute(0) : " data-line=\"\(frontMatter.lineRange.lowerBound)\""
+        var html = #"<details class="front-matter""# + line + "><summary>" + frontMatterText(label) + "</summary>"
         if let pairs = frontMatter.pairs {
             html += "<table><tbody>"
             for pair in pairs {
