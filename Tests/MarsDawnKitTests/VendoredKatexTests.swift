@@ -67,15 +67,18 @@ struct VendoredKatexTests {
         #expect(files.filter { $0.hasPrefix("katex") }.sorted() == ["katex.min.css", "katex.min.js"])
     }
 
-    /// The page loads the vendored copies, not a CDN.
+    /// The page loads the vendored copies on demand (never a CDN), and its CSP keeps everything
+    /// KaTeX needs on the app scheme.
     @Test func thePageLoadsTheVendoredCopies() throws {
-        let page = try String(
-            contentsOf: Self.vendorURL.deletingLastPathComponent().appendingPathComponent("index.html"),
-            encoding: .utf8
-        )
-        #expect(page.contains(#"<link rel="stylesheet" href="vendor/katex.min.css">"#))
-        #expect(page.contains(#"<script src="vendor/katex.min.js"></script>"#))
+        let previewRoot = Self.vendorURL.deletingLastPathComponent()
+        let page = try String(contentsOf: previewRoot.appendingPathComponent("index.html"), encoding: .utf8)
+        let script = try String(contentsOf: previewRoot.appendingPathComponent("preview.js"), encoding: .utf8)
+        #expect(page.contains("vendor/katex.min.css") == false)
+        #expect(page.contains("vendor/katex.min.js") == false)
+        #expect(script.contains(#""vendor/katex.min.css""#))
+        #expect(script.contains(#""vendor/katex.min.js""#))
         #expect(page.contains("cdn") == false)
+        #expect(script.contains("cdn") == false)
         // The CSP is unchanged: everything KaTeX needs already comes from the app scheme.
         #expect(page.contains("font-src marsdawn-app: data:;"))
         #expect(page.contains("script-src marsdawn-app:;"))

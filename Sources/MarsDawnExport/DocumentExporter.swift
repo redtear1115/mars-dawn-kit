@@ -100,7 +100,9 @@ public final class DocumentExporter: NSObject, WKNavigationDelegate {
         self.allowRemoteImages = allowRemoteImages
         self.layout = layout
         self.details = details
-        let configuration = PreviewWebView.makeConfiguration(assets: assets)
+        // KaTeX and highlight.js load with the page here, so the printed text doesn't depend on
+        // when they arrive (mars-dawn#805).
+        let configuration = PreviewWebView.makeConfiguration(assets: assets, loadsLibrariesOnDemand: false)
         configuration.preferences.shouldPrintBackgrounds = true
         webView = PreviewWKWebView(frame: NSRect(x: 0, y: 0, width: width, height: 1000), configuration: configuration)
         webView.appearance = NSAppearance(named: .aqua)

@@ -150,6 +150,52 @@ struct MathExportTests {
         #expect(state.hasSuffix("|1"))
     }
 
+    /// The export page has KaTeX and highlight.js from the start, even for a document that needs
+    /// neither: loading them late changed the text order between two exports on macOS 26, so the
+    /// exporter opts out of the preview's on-demand loading (mars-dawn#805).
+    @Test func theExportPageLoadsKatexAndHighlightJSWithThePage() async throws {
+        let exporter = DocumentExporter(baseDirectory: nil, allowRemoteImages: false)
+        try await exporter.prepare(markdown: "# Plain\n\nNo math and no code.", theme: .dawn)
+
+        let state = try await exporter.webView.evaluateJavaScript("""
+        [
+          document.querySelectorAll('script[src="vendor/katex.min.js"]').length,
+          document.querySelectorAll('script[src="vendor/highlight.min.js"]').length,
+          document.querySelectorAll('link[href="vendor/katex.min.css"]').length,
+          typeof window.katex,
+          typeof window.hljs,
+        ].join("|")
+        """) as? String
+        #expect(state == "1|1|1|object|object")
+    }
+
+    /// Math and highlighted code are both in the page `prepare` leaves to be printed.
+    @Test func thePreparedExportPageRendersBothMathAndHighlightedCode() async throws {
+        let markdown = """
+        # Mixed
+
+        Inline $a^2 + b^2 = c^2$ math.
+
+        ```swift
+        struct Example {
+            let value = 42
+        }
+        ```
+        """
+        let exporter = DocumentExporter(baseDirectory: nil, allowRemoteImages: false)
+        try await exporter.prepare(markdown: markdown, theme: .dawn)
+
+        let state = try await exporter.webView.evaluateJavaScript("""
+        [
+          document.querySelectorAll("#content .math-inline .katex").length,
+          document.querySelectorAll("#content pre > code.hljs").length,
+          document.querySelectorAll("#content pre > code.hljs span[class*='hljs-']").length > 0,
+          document.fonts.status,
+        ].join("|")
+        """) as? String
+        #expect(state == "1|1|true|loaded")
+    }
+
     private struct PageState: Decodable {
         let inline: Int
         let block: Int
