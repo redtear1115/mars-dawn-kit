@@ -149,7 +149,12 @@ struct CompressedResourceTests {
         }
 
         // Truncated compressed stream.
-        let payload = Data((0..<4096).map { UInt8(($0 * 31 + ($0 / 17)) & 0xFF) })
+        // Explicit types: the CI compiler gives up type-checking this as one inferred expression.
+        let bytes: [UInt8] = (0..<4096).map { (index: Int) -> UInt8 in
+            let mixed: Int = index * 31 + index / 17
+            return UInt8(mixed & 0xFF)
+        }
+        let payload = Data(bytes)
         let validCompressed = try Self.compress(payload)
         #expect(validCompressed.count > 16)
         try validCompressed.prefix(validCompressed.count / 2).write(to: compressedURL)
