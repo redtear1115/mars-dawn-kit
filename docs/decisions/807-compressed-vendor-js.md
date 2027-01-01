@@ -12,7 +12,9 @@ requests for the same resource decompress it only once. Failures throw and are n
 uncompressed file exists at the requested URL, the store returns it directly without caching,
 preserving the previous behaviour.
 
-`PreviewSchemeHandler` reads files through `CompressedResourceStore.shared.data(for:)`. Request
+`PreviewSchemeHandler` reads files through `PreviewResourceCache` (mars-dawn#805), whose default
+reader is `CompressedResourceStore.shared.data(for:)`, so a compressed file is also held in that
+cache (the same `Data` buffer). The default reader no longer asks for `.mappedIfSafe`. Request
 paths (`vendor/mermaid.min.js`, etc.), `Content-Type` (`text/javascript`), CSP, `index.html`,
 `data.html`, `preview.js`, and `MarsDawnExport` stay unchanged.
 

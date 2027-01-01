@@ -59,6 +59,33 @@ public final class PreviewSchemeHandler: NSObject, WKURLSchemeHandler {
     nonisolated static let remoteImagesToken = "__REMOTE_IMAGE_SOURCES__"
     nonisolated static let remoteImagesQueryItem = "remote-images"
 
+    /// Rollback switch (mars-dawn#805): absent or true loads KaTeX and highlight.js on demand;
+    /// false restores the eager tags in `index.html`.
+    public nonisolated static let loadsLibrariesOnDemandKey = "loadsPreviewLibrariesOnDemand"
+
+    nonisolated static func loadsLibrariesOnDemand(in defaults: UserDefaults = .standard) -> Bool {
+        defaults.object(forKey: loadsLibrariesOnDemandKey) == nil ? true : defaults.bool(forKey: loadsLibrariesOnDemandKey)
+    }
+
+    /// Inserts the eager KaTeX and highlight.js tags back into `index.html` when on-demand loading
+    /// is disabled: KaTeX's stylesheet before `preview.css` so `preview.css` keeps overriding it,
+    /// and both scripts before `preview.js`.
+    nonisolated static func insertingEagerLibraries(_ html: Data) -> Data {
+        let previewCSS = #"<link rel="stylesheet" href="preview.css">"#
+        let previewJS = #"<script src="preview.js"></script>"#
+        let text = String(decoding: html, as: UTF8.self)
+            .replacingOccurrences(
+                of: previewCSS,
+                with: #"<link rel="stylesheet" href="vendor/katex.min.css">"# + "\n" + previewCSS
+            )
+            .replacingOccurrences(
+                of: previewJS,
+                with: #"<script src="vendor/highlight.min.js"></script>"# + "\n"
+                    + #"<script src="vendor/katex.min.js"></script>"# + "\n" + previewJS
+            )
+        return Data(text.utf8)
+    }
+
     /// The page URL with the initial theme applied before first paint. Remote (https) images
     /// are blocked by the page's CSP unless `allowRemoteImages` is set.
     public nonisolated static func pageURL(theme: PreviewTheme, allowRemoteImages: Bool = false) -> URL {
@@ -145,25 +172,42 @@ public final class PreviewSchemeHandler: NSObject, WKURLSchemeHandler {
 
     private nonisolated static let log = Logger(subsystem: "dev.southern-light.marsdawn-kit", category: "PreviewScheme")
 
+    nonisolated static var bundledRootURL: URL? {
+        Bundle.module.url(forResource: "Preview", withExtension: nil)
+    }
+
     /// The bundled Preview folder, or nil if the bundle doesn't have it.
     private let rootURL: URL?
 
     /// Where the served themes come from: the process registry, unless a test put another in place.
     private let registry: ThemeRegistry
 
+    /// In-process cache for bundled static files.
+    private let cache: PreviewResourceCache
+
+    /// Whether KaTeX and highlight.js load on demand (`true`) or eagerly via `index.html` (`false`).
+    private let loadsLibrariesOnDemand: Bool
+
     /// The snapshots recent `index.html` loads were served from, by token, oldest first.
     private let pinned = OSAllocatedUnfairLock(initialState: [ThemeRegistry.Snapshot]())
 
     override public convenience init() {
-        self.init(rootURL: Bundle.module.url(forResource: "Preview", withExtension: nil))
+        self.init(rootURL: Self.bundledRootURL)
     }
 
     /// With no Preview folder (a damaged install, or a bundle lookup an OS update changed), the
     /// handler serves nothing and every page load fails, so the app shows its preview failure
     /// and keeps working instead of trapping when the first preview is built (#6 in the app).
-    init(rootURL: URL?, registry: ThemeRegistry = .current) {
+    init(
+        rootURL: URL?,
+        registry: ThemeRegistry = .current,
+        cache: PreviewResourceCache = .shared,
+        loadsLibrariesOnDemand: Bool? = nil
+    ) {
         self.rootURL = rootURL?.standardizedFileURL
         self.registry = registry
+        self.cache = cache
+        self.loadsLibrariesOnDemand = loadsLibrariesOnDemand ?? Self.loadsLibrariesOnDemand()
         super.init()
         if rootURL == nil {
             Self.log.fault("PREVIEW-RESOURCE-MISSING: the bundled Preview folder wasn't found; previews won't load")
@@ -180,9 +224,10 @@ public final class PreviewSchemeHandler: NSObject, WKURLSchemeHandler {
         if requestURL.path == "/\(Self.themesStylesheetName)" {
             data = Data(snapshot(for: requestURL).variablesCSS.utf8)
             pathExtension = "css"
-        } else if let fileURL = resolve(requestURL), let contents = try? CompressedResourceStore.shared.data(for: fileURL) {
+        } else if let fileURL = resolve(requestURL), let contents = cache.data(for: fileURL) {
             if fileURL.lastPathComponent == "index.html" {
-                let page = Self.page(contents, for: requestURL)
+                let withPolicy = Self.page(contents, for: requestURL)
+                let page = loadsLibrariesOnDemand ? withPolicy : Self.insertingEagerLibraries(withPolicy)
                 let snapshot = registry.snapshot
                 if snapshot === ThemeRegistry.builtIns {
                     data = page
@@ -278,8 +323,22 @@ public enum PreviewWebView {
     public nonisolated static let assetAccessHandlerName = "assetAccess"
 
     public static func makeConfiguration(assets: DocumentAssetSchemeHandler? = nil) -> WKWebViewConfiguration {
+        makeConfiguration(assets: assets, loadsLibrariesOnDemand: nil)
+    }
+
+    /// `loadsLibrariesOnDemand: false` has KaTeX and highlight.js in the page from the start,
+    /// whatever the rollback switch says (`nil` follows the switch). PDF export passes `false`: it
+    /// has no first paint to speed up, and on macOS 26 a late load changed the text order between
+    /// two exports of the same document (mars-dawn#805).
+    package static func makeConfiguration(
+        assets: DocumentAssetSchemeHandler?,
+        loadsLibrariesOnDemand: Bool?
+    ) -> WKWebViewConfiguration {
         let configuration = WKWebViewConfiguration()
-        configuration.setURLSchemeHandler(PreviewSchemeHandler(), forURLScheme: PreviewSchemeHandler.scheme)
+        let pages = PreviewSchemeHandler(
+            rootURL: PreviewSchemeHandler.bundledRootURL, loadsLibrariesOnDemand: loadsLibrariesOnDemand
+        )
+        configuration.setURLSchemeHandler(pages, forURLScheme: PreviewSchemeHandler.scheme)
         if let assets {
             configuration.setURLSchemeHandler(assets, forURLScheme: DocumentAssetSchemeHandler.scheme)
         }
@@ -429,6 +488,12 @@ public enum PreviewWebView {
         let safeScale = scale.isFinite && scale > 0 ? min(scale, 2) : 1
         return "window.MarsDawn && MarsDawn.setTextScale(\(safeScale));"
     }
+
+    /// Enables visible-first Mermaid diagram rendering so diagrams in the viewport draw before
+    /// offscreen ones. The interactive host runs this after the page loads; export and Quick Look
+    /// must not.
+    public nonisolated static let visibleFirstDiagramsScript =
+        "window.MarsDawn && MarsDawn.setVisibleFirst && MarsDawn.setVisibleFirst(true);"
 
     /// JavaScript that switches the page to another theme, re-rendering diagrams.
     public nonisolated static func themeScript(_ theme: PreviewTheme) -> String {
