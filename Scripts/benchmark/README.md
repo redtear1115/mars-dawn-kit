@@ -121,7 +121,9 @@ What `run.py` does instead, per cell:
 `OSSignposter`, subsystem `dev.southern-light.marsdawn-kit`, category `Performance`:
 `template` (the offscreen page's navigation), `render` (the `MarkdownRenderer` call),
 `push` (the `evaluateJavaScript` call that updates the page), `waitForContent` (the
-readiness poll loop — its end event carries `polls=<n> outcome=ready|timeout|error`),
+wait for the page to report it is ready — its end event carries
+`outcome=ready|timeout|error`; kit commits before mars-dawn#809 polled, and also carry
+`polls=<n>`),
 and `paginate` (`NSPrintOperation.runModal`, which produces the PDF). Each interval gets
 its own signpost id per run, so two exports (or an export and a live preview) never
 tangle into one interval.
@@ -170,7 +172,7 @@ timed on its own), so the signpost capture step never inflates the timing number
 it does add its own wall-clock cost (the ~1.5s flush wait, once per run) to how long the
 whole harness run takes, which is why the full-run time estimate accounts for it.
 
-**Reading `polls`**: 4a measured `polls=1` on 27 of 29 ordinary documents, and `polls=346`
+**Reading `polls`** (kit commits before mars-dawn#809 only; later ones report `n/a`): 4a measured `polls=1` on 27 of 29 ordinary documents, and `polls=346`
 only on a forced timeout. A run with `polls` well above 1 on an otherwise-successful,
 non-timeout export is itself worth flagging, not averaging away quietly.
 

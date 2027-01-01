@@ -20,9 +20,8 @@ import WebKit
 ///   - "template": the offscreen page's navigation, from `load(_:)` to `didFinish`/failure.
 ///   - "render": the `MarkdownRenderer.renderResult` call that turns Markdown into HTML.
 ///   - "push": the `evaluateJavaScript` call that updates the page with the rendered HTML.
-///   - "waitForContent": the readiness poll loop. Its end event carries
-///     `polls=<Int> outcome=<ready|timeout|error>`, the number of polls taken and how the
-///     wait ended.
+///   - "waitForContent": the event-driven readiness wait. Its end event carries
+///     `outcome=<ready|timeout|error>`, how the wait ended.
 ///   - "paginate": `NSPrintOperation.runModal`, which paginates and produces the PDF data.
 @MainActor
 public final class DocumentExporter: NSObject, WKNavigationDelegate {
@@ -66,11 +65,16 @@ public final class DocumentExporter: NSObject, WKNavigationDelegate {
     /// Diagrams and images get this long to finish before export gives up.
     static let contentTimeout: Duration = .seconds(20)
 
+    /// UserDefaults rollback switch: absent or `true` pre-warms a spare offscreen export page for
+    /// the next export; `false` builds every page on demand.
+    public nonisolated static let reusesExportPageKey = "reusesExportPage"
+
     /// Exporters that are still printing; a print operation doesn't retain its web view's owner.
     private static var active: Set<DocumentExporter> = []
 
+    let page: ExportPage
     public let webView: PreviewWKWebView
-    let assets = DocumentAssetSchemeHandler()
+    let assets: DocumentAssetSchemeHandler
     private var pageLoad: CheckedContinuation<Void, Error>?
     private let allowRemoteImages: Bool
     let layout: ExportLayout
@@ -91,21 +95,21 @@ public final class DocumentExporter: NSObject, WKNavigationDelegate {
     ///     folder the user granted, so `../` images above the document load as they do in the
     ///     app's preview. Nil, the default, is the document's own folder, as before.
     ///   - details: Whether every `<details>` is opened (the default) or left as rendered.
+    ///   - page: A pre-warmed spare export page to use, or nil to build one on demand.
     init(
         baseDirectory: URL?, allowRemoteImages: Bool, width: CGFloat = 700, scopeRoot: URL? = nil, layout: ExportLayout = .document,
-        details: DetailsMode = .expand
+        details: DetailsMode = .expand, page: ExportPage? = nil
     ) {
+        let page = page ?? ExportPage(allowRemoteImages: allowRemoteImages)
+        self.page = page
+        self.webView = page.webView
+        self.assets = page.assets
         assets.baseDirectory = baseDirectory
         assets.scopeRoot = scopeRoot
         self.allowRemoteImages = allowRemoteImages
         self.layout = layout
         self.details = details
-        // KaTeX and highlight.js load with the page here, so the printed text doesn't depend on
-        // when they arrive (mars-dawn#805).
-        let configuration = PreviewWebView.makeConfiguration(assets: assets, loadsLibrariesOnDemand: false)
-        configuration.preferences.shouldPrintBackgrounds = true
-        webView = PreviewWKWebView(frame: NSRect(x: 0, y: 0, width: width, height: 1000), configuration: configuration)
-        webView.appearance = NSAppearance(named: .aqua)
+        webView.frame = NSRect(x: 0, y: 0, width: width, height: 1000)
         super.init()
         webView.navigationDelegate = self
     }
@@ -480,79 +484,113 @@ public final class DocumentExporter: NSObject, WKNavigationDelegate {
         """
     }
 
-    /// Waits for the page's diagrams to settle by awaiting a page promise (`awaitDiagramsIdle`),
-    /// not by polling for them; the readiness poll that follows is the final gate for diagrams,
-    /// math, images and fonts, and normally answers at the first poll (mars-dawn-kit#325).
-    ///
-    /// Internal, not private, so `MathExportTests` can watch it return on a page whose math was
-    /// skipped rather than rendered.
-    func waitForContent(until deadline: ContinuousClock.Instant) async throws {
-        // Diagrams settle as "rendered", "error" or "skipped" (over the per-update limit, left as
-        // source with a note); "stale" means an older diagram is still shown.
-        // Math settles as "math-done", which preview.js sets whether KaTeX rendered the
-        // expression, showed an error for it or skipped it for being too long or too numerous.
-        // So this waits for every expression to have been dealt with and can't hang on one.
-        // KaTeX renders synchronously inside the same update, so in practice this is already
-        // true at the first poll; no new timer, just one more term in the same readiness pass.
-        // The KaTeX fonts are covered by the `document.fonts` check like any other font.
-        let script = """
-        const diagramsReady = [...document.querySelectorAll(".mermaid-block")]
-          .every((b) => (b.classList.contains("rendered") || b.classList.contains("error") || b.classList.contains("skipped")) && !b.classList.contains("stale"));
-        const mathReady = document.querySelectorAll(".math-inline:not(.math-done), .math-block:not(.math-done)").length === 0;
-        const imagesReady = [...document.images].every((img) => img.complete);
-        return diagramsReady && mathReady && imagesReady && document.fonts.status === "loaded";
-        """
-        let signpost = Self.signposter.beginInterval("waitForContent", id: Self.signposter.makeSignpostID())
-        var polls = 0
-        do {
-            try await awaitDiagramsIdle(until: deadline)
-            while ContinuousClock.now < deadline {
-                polls += 1
-                let ready = try await webView.callAsyncJavaScript(script, contentWorld: .page) as? Bool ?? false
-                if ready {
-                    Self.signposter.endInterval("waitForContent", signpost, "polls=\(polls) outcome=ready")
-                    return
-                }
-                try await Task.sleep(for: .milliseconds(50))
-            }
-        } catch {
-            Self.signposter.endInterval("waitForContent", signpost, "polls=\(polls) outcome=error")
-            throw error
-        }
-        Self.signposter.endInterval("waitForContent", signpost, "polls=\(polls) outcome=timeout")
-        throw ExportError.contentTimedOut
-    }
+    // Diagrams settle as "rendered", "error" or "skipped" (over the per-update limit, left as
+    // source with a note); "stale" means an older diagram is still shown.
+    // Math settles as "math-done", which preview.js sets whether KaTeX rendered the
+    // expression, showed an error for it or skipped it for being too long or too numerous.
+    // So this waits for every expression to have been dealt with and can't hang on one.
+    // KaTeX renders synchronously inside the same update, so in practice this is already
+    // true once `whenIdle` resolves; the KaTeX fonts are covered by the `document.fonts`
+    // check like any other font.
+    static let readyScript = """
+    const diagramsReady = [...document.querySelectorAll(".mermaid-block")]
+      .every((b) => (b.classList.contains("rendered") || b.classList.contains("error") || b.classList.contains("skipped")) && !b.classList.contains("stale"));
+    const mathReady = document.querySelectorAll(".math-inline:not(.math-done), .math-block:not(.math-done)").length === 0;
+    const imagesReady = [...document.images].every((img) => img.complete);
+    if (!diagramsReady || !mathReady || !imagesReady) return false;
+    void document.body.offsetHeight;
+    return document.fonts.status === "loaded";
+    """
 
-    /// Returns once the page says every diagram of every update so far has rendered or failed
-    /// (`MarsDawn.whenIdle`, which unlike `idle` changes nothing in the page), or at the deadline.
+    /// The page-side watcher, as a `callAsyncJavaScript` body taking `token` and `ms`. It waits for
+    /// `MarsDawn.whenIdle()`, then rechecks `readyScript` on every event that can change its answer,
+    /// and posts to `ReadinessRelay` once it holds (or once anything throws). The posted message is
+    /// the only thing that ends `waitForContent` successfully; nothing polls.
     ///
-    /// An awaited page promise rather than a `WKScriptMessageHandler`: no new bridge in the
-    /// configuration the app's preview shares, and the readiness poll stays the one final gate.
-    /// The race with the deadline is needed because nothing else bounds the await: a page whose
-    /// diagrams never settle would otherwise outlive the deadline the poll loop checks. A timeout
-    /// or a page error is not thrown from here (only cancellation is): the poll loop reports both,
-    /// exactly as it did before there was an await.
-    func awaitDiagramsIdle(until deadline: ContinuousClock.Instant) async throws {
-        // The page races its own timer, so an abandoned `callAsyncJavaScript` that never returns
-        // can't keep the WKWebView alive. The timer runs a grace period past the deadline so the
-        // outer race below always wins and reports the timeout at the deadline itself; a page
-        // timer that fired first would return normally and let the readiness poll see a page
-        // that is ready apart from `whenIdle`. The outer race also stays as the backstop for a
-        // page whose JavaScript is stuck altogether.
-        let remaining = ContinuousClock.now.duration(to: deadline)
-        let milliseconds = max(0, Int(remaining / .milliseconds(1))) + 250
+    /// The promise it returns is not the signal. A call that is still pending is what keeps WebKit
+    /// from throttling this windowless page: with none, 100 diagrams went from 2 s to over 20 s.
+    /// The one timer only settles that promise after the deadline, so an abandoned call can't keep
+    /// the web view alive.
+    static let notifyWhenReadyScript = """
+    const post = (extra) => window.webkit.messageHandlers.\(ReadinessRelay.name).postMessage({ token, ...extra });
+    const ready = () => {
+    \(readyScript)
+    };
+    return await new Promise((resolve) => {
+      let done = false;
+      const targets = [[document, "load"], [document, "error"], [document.fonts, "loadingdone"], [document.fonts, "loadingerror"]];
+      const observer = new MutationObserver(() => check());
+      const stop = () => {
+        done = true;
+        clearTimeout(timer);
+        observer.disconnect();
+        for (const [target, type] of targets) target.removeEventListener(type, check, true);
+        resolve(1);
+      };
+      const finish = (extra) => {
+        if (done) return;
+        stop();
+        post(extra);
+      };
+      const check = () => {
+        if (done) return;
+        try {
+          if (ready()) finish({});
+          // Loading that started during this check's layout: look again when it ends.
+          else if (document.fonts.status !== "loaded") document.fonts.ready.then(check);
+        } catch (error) {
+          finish({ error: String(error) });
+        }
+      };
+      const timer = setTimeout(stop, ms);
+      // `then` first, so a page without `MarsDawn` is reported too.
+      Promise.resolve().then(() => MarsDawn.whenIdle()).then(() => {
+        if (done) return;
+        observer.observe(document.documentElement, {
+          subtree: true, childList: true, attributes: true, attributeFilter: ["class", "src", "srcset", "loading"],
+        });
+        // Capture: an image's `load` and `error` don't bubble.
+        for (const [target, type] of targets) target.addEventListener(type, check, true);
+        check();
+      }).catch((error) => finish({ error: String(error) }));
+    });
+    """
+
+    /// Waits for the page's diagrams, math, images and fonts to settle: the page says so through
+    /// `ReadinessRelay` (`notifyWhenReadyScript`), or `deadline` passes and this throws.
+    ///
+    /// Internal, not private, so `ManualExport` and tests can wait on a prepared page directly.
+    func waitForContent(until deadline: ContinuousClock.Instant) async throws {
+        let signpost = Self.signposter.beginInterval("waitForContent", id: Self.signposter.makeSignpostID())
+        let token = UUID().uuidString
+        let relay = page.readiness
+        let (stream, continuation) = AsyncThrowingStream<Void, Error>.makeStream()
+        relay.setWaiter(token: token, continuation: continuation)
+        defer { relay.clear(token: token) }
+        // Past the deadline, so the race below is what reports a timeout.
+        let milliseconds = max(0, Int(ContinuousClock.now.duration(to: deadline) / .milliseconds(1))) + 250
         do {
             try await withExportDeadline(deadline, timeoutError: ExportError.contentTimedOut) { @MainActor [webView] in
-                _ = try await webView.callAsyncJavaScript(
-                    "await Promise.race([MarsDawn.whenIdle(), new Promise((resolve) => setTimeout(resolve, ms))]); return 1",
-                    arguments: ["ms": milliseconds],
-                    contentWorld: .page
-                )
+                // Not awaited: the answer comes through the relay. Only a failure is taken from here.
+                Task { @MainActor in
+                    do {
+                        _ = try await webView.callAsyncJavaScript(
+                            Self.notifyWhenReadyScript, arguments: ["token": token, "ms": milliseconds], contentWorld: .page
+                        )
+                    } catch {
+                        relay.fail(error, token: token)
+                    }
+                }
+                for try await _ in stream { return }
+                throw CancellationError()
             }
-        } catch let error as CancellationError {
-            throw error
+            Self.signposter.endInterval("waitForContent", signpost, "outcome=ready")
+        } catch ExportError.contentTimedOut {
+            Self.signposter.endInterval("waitForContent", signpost, "outcome=timeout")
+            throw ExportError.contentTimedOut
         } catch {
-            // The readiness poll reports timeouts and page errors.
+            Self.signposter.endInterval("waitForContent", signpost, "outcome=error")
+            throw error
         }
     }
 
@@ -707,34 +745,64 @@ public final class DocumentExporter: NSObject, WKNavigationDelegate {
         window: NSWindow?,
         inspect: Inspection?,
         hooks: ManualHooks = ManualHooks(),
+        pool: ExportPagePool = .shared,
         configure: (NSPrintInfo, NSPrintOperation) -> Void = { _, _ in }
     ) async throws -> (completed: Bool, diagramErrors: [String], diagramErrorDetails: [DiagramError]) {
         // Lay out at the printable width, so measured block heights match the printed pages.
         let printableWidth = layout.printableWidth(paperWidth: printInfo.paperSize.width)
+        let page = await pool.take(allowRemoteImages: allowRemoteImages)
         let exporter = DocumentExporter(
             baseDirectory: baseDirectory, allowRemoteImages: allowRemoteImages, width: printableWidth,
-            scopeRoot: scopeRoot, layout: layout, details: details
+            scopeRoot: scopeRoot, layout: layout, details: details, page: page
         )
         active.insert(exporter)
         defer { active.remove(exporter) }
-        try await exporter.prepare(
+        let outcome = try await exporter.runJob(
+            markdown: markdown, theme: theme, footnoteBackLabel: footnoteBackLabel,
+            softBreaksAsLineBreaks: softBreaksAsLineBreaks, tocTitle: tocTitle, displayName: displayName,
+            calloutTitles: calloutTitles, printableWidth: printableWidth, printInfo: printInfo,
+            window: window, inspect: inspect, hooks: hooks, configure: configure
+        )
+        if outcome.completed, outcome.savesToFile, !Task.isCancelled {
+            pool.prepareSpare(theme: theme, allowRemoteImages: allowRemoteImages)
+        }
+        return (outcome.completed, exporter.diagramErrors, exporter.diagramErrorDetails)
+    }
+
+    private func runJob(
+        markdown: String,
+        theme: PreviewTheme,
+        footnoteBackLabel: String,
+        softBreaksAsLineBreaks: Bool,
+        tocTitle: String,
+        displayName: String?,
+        calloutTitles: CalloutTitles?,
+        printableWidth: CGFloat,
+        printInfo: NSPrintInfo,
+        window: NSWindow?,
+        inspect: Inspection?,
+        hooks: ManualHooks,
+        configure: (NSPrintInfo, NSPrintOperation) -> Void
+    ) async throws -> (completed: Bool, savesToFile: Bool) {
+        try await prepare(
             markdown: markdown, theme: theme, footnoteBackLabel: footnoteBackLabel, softBreaksAsLineBreaks: softBreaksAsLineBreaks,
             calloutTitles: calloutTitles
         )
-        try await inspect?(exporter)
-        let operation = exporter.printOperation(printInfo: printInfo)
+        try await inspect?(self)
+        let operation = printOperation(printInfo: printInfo)
         configure(operation.printInfo, operation)
-        let host = window ?? exporter.hiddenWindow()
+        let savesToFile = Self.manualDestination(of: operation) != nil
+        let host = window ?? hiddenWindow()
         if layout == .manual {
             // Decided on the configured job, before anything prints: only a file can give the
             // first pass the page numbers come from.
-            guard let destination = manualDestination(of: operation) else { throw ExportError.manualLayoutNeedsSave }
+            guard let destination = Self.manualDestination(of: operation) else { throw ExportError.manualLayoutNeedsSave }
             try hooks.beforePrint?(operation)
-            let completed = try await exporter.runManual(
+            let completed = try await runManual(
                 markdown: markdown, tocTitle: tocTitle, configured: operation, destination: destination,
                 host: host, hooks: hooks
             )
-            return (completed, exporter.diagramErrors, exporter.diagramErrorDetails)
+            return (completed, savesToFile)
         }
         if layout == .handout {
             let header = HandoutLayout.header(
@@ -742,40 +810,40 @@ public final class DocumentExporter: NSObject, WKNavigationDelegate {
             )
             let token = ManualLayout.makeToken()
             let tables = try await HandoutLayout.build(
-                header, token: token, printableWidth: printableWidth, fitsTables: hooks.handoutFitsTables, in: exporter.webView
+                header, token: token, printableWidth: printableWidth, fitsTables: hooks.handoutFitsTables, in: webView
             )
             // The footer and the notes column's rule are drawn on a printed file, so a job that
             // doesn't save straight to one (a print panel) gets the header and the margins only.
-            if let destination = manualDestination(of: operation) {
+            if let destination = Self.manualDestination(of: operation) {
                 try hooks.beforePrint?(operation)
-                try await exporter.isolateRadicals(source: markdown)
-                let probes = try await exporter.repeatTableHeaders(
+                try await isolateRadicals(source: markdown)
+                let probes = try await repeatTableHeaders(
                     configured: operation, host: host, fixedToken: hooks.tableToken, probed: hooks.tableProbed
                 )
                 hooks.tableProbes?(probes)
-                let completed = try await exporter.runHandout(
+                let completed = try await runHandout(
                     markdown: markdown, header: header, token: token, tables: tables, displayName: displayName, configured: operation,
                     destination: destination, host: host, hooks: hooks
                 )
-                return (completed, exporter.diagramErrors, exporter.diagramErrorDetails)
+                return (completed, savesToFile)
             }
         }
         try hooks.beforePrint?(operation)
-        if operation.printInfo.jobDisposition == .save { try await exporter.isolateRadicals(source: markdown) }
-        if manualDestination(of: operation) != nil {
-            let probes = try await exporter.repeatTableHeaders(
+        if operation.printInfo.jobDisposition == .save { try await isolateRadicals(source: markdown) }
+        if Self.manualDestination(of: operation) != nil {
+            let probes = try await repeatTableHeaders(
                 configured: operation, host: host, fixedToken: hooks.tableToken, probed: hooks.tableProbed
             )
             hooks.tableProbes?(probes)
         }
-        let completed = await exporter.run(operation, host: host)
+        let completed = await run(operation, host: host)
         // A PDF saved to a file gets its text layer repaired: CJK radicals where the page shows
         // ideographs (mars-dawn-kit#18). Printing to paper has no text layer to repair.
         if completed, operation.printInfo.jobDisposition == .save,
            let url = operation.printInfo.dictionary()[NSPrintInfo.AttributeKey.jobSavingURL] as? URL {
-            ToUnicodeRepair.repairFile(at: url, source: markdown, isolated: exporter.isolatedRadicals)
+            ToUnicodeRepair.repairFile(at: url, source: markdown, isolated: isolatedRadicals)
         }
-        return (completed, exporter.diagramErrors, exporter.diagramErrorDetails)
+        return (completed, savesToFile)
     }
 
     /// Runs one print operation to completion through `runModal(for:)`.
@@ -877,7 +945,8 @@ public final class DocumentExporter: NSObject, WKNavigationDelegate {
         displayName: String? = nil,
         calloutTitles: CalloutTitles? = nil,
         inspect: Inspection?,
-        hooks: ManualHooks = ManualHooks()
+        hooks: ManualHooks = ManualHooks(),
+        pool: ExportPagePool = .shared
     ) async throws -> PDFResult {
         let printInfo = NSPrintInfo()
         printInfo.paperSize = paper.size
@@ -886,7 +955,7 @@ public final class DocumentExporter: NSObject, WKNavigationDelegate {
             markdown: markdown, theme: theme, baseDirectory: baseDirectory,
             allowRemoteImages: allowRemoteImages, scopeRoot: scopeRoot, footnoteBackLabel: footnoteBackLabel,
             softBreaksAsLineBreaks: softBreaksAsLineBreaks, layout: layout, details: details, tocTitle: tocTitle, displayName: displayName,
-            calloutTitles: calloutTitles, printInfo: printInfo, window: nil, inspect: inspect, hooks: hooks
+            calloutTitles: calloutTitles, printInfo: printInfo, window: nil, inspect: inspect, hooks: hooks, pool: pool
         ) { info, operation in
             info.jobDisposition = .save
             info.dictionary()[NSPrintInfo.AttributeKey.jobSavingURL] = url
@@ -953,6 +1022,7 @@ public final class DocumentExporter: NSObject, WKNavigationDelegate {
 
     public func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         failPageLoad(URLError(.cancelled))
+        page.readiness.fail(ExportError.pageLoadFailed(URLError(.cancelled)))
     }
 
     private func failPageLoad(_ error: Error) {
