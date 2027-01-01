@@ -35,8 +35,9 @@ struct VendoredJSYAMLTests {
     @Test func theVendoredFileMatchesItsRecordedDigest() throws {
         let recorded = try Self.recordedDigests()
         #expect(recorded.map(\.path) == ["js-yaml.umd.min.js"])
+        let store = CompressedResourceStore()
         for (path, digest) in recorded {
-            let data = try Data(contentsOf: Self.vendorURL.appendingPathComponent(path))
+            let data = try store.data(for: Self.vendorURL.appendingPathComponent(path))
             let actual = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
             #expect(actual == digest, "\(path) does not match the digest in LICENSE-js-yaml.txt")
         }
@@ -58,7 +59,8 @@ struct VendoredJSYAMLTests {
     /// Nothing in the build evaluates code or loads modules, which the page's CSP would refuse;
     /// and the two messages data.js tells the limits apart by are there, verbatim.
     @Test func theBuildEvaluatesNothingAndKeepsTheLimitMessages() throws {
-        let source = try String(contentsOf: Self.vendorURL.appendingPathComponent("js-yaml.umd.min.js"), encoding: .utf8)
+        let data = try CompressedResourceStore().data(for: Self.vendorURL.appendingPathComponent("js-yaml.umd.min.js"))
+        let source = try #require(String(data: data, encoding: .utf8))
         for forbidden in ["eval(", "Function(", "import(", "importScripts", "require("] {
             #expect(!source.contains(forbidden), "js-yaml.umd.min.js contains \(forbidden)")
         }

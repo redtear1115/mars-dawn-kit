@@ -14,6 +14,9 @@ engine can report "syntax error" for diagrams people already have. Replacing thi
 redoing this record and running the Mermaid corpus in MarsDawnExportTests before and after;
 VendoredMermaidTests fails until the record matches the file.
 
+The file ships as mermaid.min.js.lzfse (made by Scripts/compress-preview-vendor.swift); the
+recorded digest below is of the uncompressed bytes.
+
 SHA-256 of each vendored file, relative to this folder:
   28fca7ae6ebc7ed7bb63bde63136a74bfef14f296a57e403657eeb8b32836073  mermaid.min.js
 

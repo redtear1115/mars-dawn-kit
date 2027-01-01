@@ -21,6 +21,7 @@ struct PreviewServingTests {
         ("woff", "application/octet-stream"),
         ("ttf", "application/octet-stream"),
         ("svg", "application/octet-stream"),
+        ("lzfse", "application/octet-stream"),
         ("", "application/octet-stream"),
     ])
     func contentTypesComeFromTheFixedTable(pathExtension: String, expected: String) {
@@ -38,7 +39,10 @@ struct PreviewServingTests {
             .filter { !$0.hasDirectoryPath }
         #expect(files.count > 5)
         for file in files {
-            let type = PreviewSchemeHandler.contentType(forPathExtension: file.pathExtension)
+            let served = file.pathExtension == CompressedResourceStore.fileExtension
+                ? file.deletingPathExtension()
+                : file
+            let type = PreviewSchemeHandler.contentType(forPathExtension: served.pathExtension)
             if type == "application/octet-stream" {
                 #expect(file.lastPathComponent.hasPrefix("LICENSE-"), "no content type for \(file.lastPathComponent)")
             }

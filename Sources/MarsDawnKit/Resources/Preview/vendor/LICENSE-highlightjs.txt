@@ -17,6 +17,9 @@ highlight.min.js. The licence below is the package's LICENSE, also byte-identica
 Replacing highlight.min.js means redoing this record; VendoredHighlightJSTests fails until
 the record matches the file.
 
+The file ships as highlight.min.js.lzfse (made by Scripts/compress-preview-vendor.swift); the
+recorded digest below is of the uncompressed bytes.
+
 SHA-256 of each vendored file, relative to this folder:
   8ab71eb09c51f501e5e25157d9cff100e46cc29bcbfc744d0b746d451fca7f53  highlight.min.js
 

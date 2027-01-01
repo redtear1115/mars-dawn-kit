@@ -180,7 +180,7 @@ public final class PreviewSchemeHandler: NSObject, WKURLSchemeHandler {
         if requestURL.path == "/\(Self.themesStylesheetName)" {
             data = Data(snapshot(for: requestURL).variablesCSS.utf8)
             pathExtension = "css"
-        } else if let fileURL = resolve(requestURL), let contents = try? Data(contentsOf: fileURL) {
+        } else if let fileURL = resolve(requestURL), let contents = try? CompressedResourceStore.shared.data(for: fileURL) {
             if fileURL.lastPathComponent == "index.html" {
                 let page = Self.page(contents, for: requestURL)
                 let snapshot = registry.snapshot
