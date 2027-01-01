@@ -17,7 +17,19 @@ struct PrintGroupingTests {
         var pages: [[String]]
         var texts: [String]
         var groups: Int
+        /// The page after `prepare`, for the failure message only: which web view, its width, and
+        /// whether each kept heading's paragraph was wrapped (mars-dawn#809).
+        var state: String
     }
+
+    /// Read-only: changes nothing in the page.
+    nonisolated static let stateScript = """
+    JSON.stringify({width: innerWidth, keeps: document.querySelectorAll(".keep-with-next").length,
+      headed: [...document.querySelectorAll("#content h1")].map((h) => {
+        const next = h.nextElementSibling;
+        return next && [h.parentElement.className || h.parentElement.id, getComputedStyle(next).fontSize, next.offsetHeight];
+      })})
+    """
 
     static func export(_ markdown: String, layout: ExportLayout, grouped: Bool) async throws -> Printed {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("print-groups-\(UUID().uuidString)", isDirectory: true)
@@ -25,10 +37,16 @@ struct PrintGroupingTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let url = directory.appendingPathComponent("out.pdf")
         var exporter: DocumentExporter?
+        var state = ""
         _ = try await DocumentExporter.exportPDF(
             markdown: markdown, to: url, theme: .dawn, baseDirectory: nil, allowRemoteImages: false,
             layout: layout, displayName: "Groups", calloutTitles: .english,
-            inspect: { $0.groupsBlocksForPrint = grouped; exporter = $0 },
+            inspect: {
+                $0.groupsBlocksForPrint = grouped
+                exporter = $0
+                let page = try await $0.webView.evaluateJavaScript(Self.stateScript) as? String ?? "?"
+                state = "webView \(Unmanaged.passUnretained($0.webView).toOpaque()) \(page)"
+            },
             hooks: { var hooks = ManualHooks(); hooks.now = Date(timeIntervalSince1970: 1_800_000_000); hooks.timeZone = TimeZone(identifier: "UTC"); return hooks }()
         )
         let document = try #require(PDFDocument(url: url))
@@ -41,7 +59,7 @@ struct PrintGroupingTests {
             }
         }
         let texts = (0..<document.pageCount).map { document.page(at: $0)?.string ?? "" }
-        return Printed(pages: pages, texts: texts, groups: exporter?.printGroupCount ?? -1)
+        return Printed(pages: pages, texts: texts, groups: exporter?.printGroupCount ?? -1, state: state)
     }
 
     /// Exports `markdown` grouped and ungrouped and expects the same PDF text in the same places.
@@ -53,7 +71,7 @@ struct PrintGroupingTests {
         #expect(control.groups == 0, "control: the page printed ungrouped", sourceLocation: sourceLocation)
         #expect(grouped.pages.count == control.pages.count, "\(layout): page count", sourceLocation: sourceLocation)
         for index in 0..<min(grouped.pages.count, control.pages.count) where grouped.pages[index] != control.pages[index] {
-            Issue.record("\(layout): page \(index + 1) differs:\n\(grouped.pages[index].joined(separator: "\n"))\n--- ungrouped ---\n\(control.pages[index].joined(separator: "\n"))",
+            Issue.record("\(layout): page \(index + 1) differs (grouped: \(grouped.state); ungrouped: \(control.state)):\n\(grouped.pages[index].joined(separator: "\n"))\n--- ungrouped ---\n\(control.pages[index].joined(separator: "\n"))",
                          sourceLocation: sourceLocation)
         }
         return grouped
