@@ -14,18 +14,28 @@ diagrams went from about 2 s to more than the 20 s deadline (`CostCapExportTests
 
 ## Page reuse
 
-One `ExportPage` (web view, scheme handlers, message handler) is parked after a PDF or print job
-that saved straight to a file. The reset between documents is a fresh navigation, made right after
-the export: a new DOM and JavaScript realm, and the document's folder forgotten. Everything else an
-export holds lives on a new `DocumentExporter`. A failed or cancelled export, a print-panel or
-printer job, and a change of the remote-image setting never reuse a page.
+A page that has run an export is never used again. After a PDF or print job that saved straight
+to a file finishes, the pool starts a background task that creates at most one brand-new
+`ExportPage` (web view, scheme handlers, message handler) and warms it up by loading the template,
+so the next export takes a ready spare instead of waiting for a new WebContent process. Because
+the spare is built inside the task after the export returns, the `marsdawn` CLI does not pay for
+it before exiting. Everything else an export holds lives on a new `DocumentExporter`. A failed or
+cancelled export, a print-panel or printer job, and a change of the remote-image setting never
+prepare or take a mismatched spare.
 
-Fallback: `UserDefaults` `reusesExportPage` = `false` builds a fresh page for every export.
+A spare keeps less of the gain than reusing the page did. On an M4 Pro Mac mini, warm exports of a
+small document with a diagram took 0.25 s (reused page 0.11 s, no spare 0.31 s); plain text 0.044 s
+(0.036 s, 0.123 s); 87 pages 3.74 s (3.49 s, 3.78 s).
+
+Fallback: `UserDefaults` `reusesExportPage` = `false` builds every page on demand.
 
 Cost: a process that has exported keeps one idle web content process until it quits. The
-`marsdawn` CLI exports once per process, so reuse does not change its time.
+`marsdawn` CLI exports once per process, so pre-warming a spare does not change its time.
 
 ## Rejected
 
-Clearing the DOM and `preview.js`'s module state in place: it saves one template load and leaves
-every new piece of page state one forgotten line away from leaking into the next document.
+- Clearing the DOM and `preview.js`'s module state in place: it saves one template load and leaves
+  every new piece of page state one forgotten line away from leaking into the next document.
+- Re-navigating and reusing a web view that already ran a print job: tried and rejected. On
+  macos-26 CI the next export measured its layout at about zero width (so heading keep-with-next
+  checks failed and the PDF differed). The exact WebKit cause is not confirmed.

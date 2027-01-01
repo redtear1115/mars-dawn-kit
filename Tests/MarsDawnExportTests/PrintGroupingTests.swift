@@ -24,7 +24,8 @@ struct PrintGroupingTests {
 
     /// Read-only: changes nothing in the page.
     nonisolated static let stateScript = """
-    JSON.stringify({width: innerWidth, keeps: document.querySelectorAll(".keep-with-next").length,
+    JSON.stringify({width: innerWidth, content: document.getElementById("content")?.offsetWidth, print: matchMedia("print").matches,
+      keeps: document.querySelectorAll(".keep-with-next").length,
       headed: [...document.querySelectorAll("#content h1")].map((h) => {
         const next = h.nextElementSibling;
         return next && [h.parentElement.className || h.parentElement.id, getComputedStyle(next).fontSize, next.offsetHeight];

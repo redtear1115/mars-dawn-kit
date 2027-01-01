@@ -65,8 +65,8 @@ public final class DocumentExporter: NSObject, WKNavigationDelegate {
     /// Diagrams and images get this long to finish before export gives up.
     static let contentTimeout: Duration = .seconds(20)
 
-    /// UserDefaults rollback switch: absent or `true` reuses a warm offscreen export page across
-    /// exports; `false` builds a fresh page for every export.
+    /// UserDefaults rollback switch: absent or `true` pre-warms a spare offscreen export page for
+    /// the next export; `false` builds every page on demand.
     public nonisolated static let reusesExportPageKey = "reusesExportPage"
 
     /// Exporters that are still printing; a print operation doesn't retain its web view's owner.
@@ -95,7 +95,7 @@ public final class DocumentExporter: NSObject, WKNavigationDelegate {
     ///     folder the user granted, so `../` images above the document load as they do in the
     ///     app's preview. Nil, the default, is the document's own folder, as before.
     ///   - details: Whether every `<details>` is opened (the default) or left as rendered.
-    ///   - page: An existing warm export page to reuse, or nil to build a fresh one.
+    ///   - page: A pre-warmed spare export page to use, or nil to build one on demand.
     init(
         baseDirectory: URL?, allowRemoteImages: Bool, width: CGFloat = 700, scopeRoot: URL? = nil, layout: ExportLayout = .document,
         details: DetailsMode = .expand, page: ExportPage? = nil
@@ -764,7 +764,7 @@ public final class DocumentExporter: NSObject, WKNavigationDelegate {
             window: window, inspect: inspect, hooks: hooks, configure: configure
         )
         if outcome.completed, outcome.savesToFile, !Task.isCancelled {
-            pool.park(exporter.page, theme: theme)
+            pool.prepareSpare(theme: theme, allowRemoteImages: allowRemoteImages)
         }
         return (outcome.completed, exporter.diagramErrors, exporter.diagramErrorDetails)
     }

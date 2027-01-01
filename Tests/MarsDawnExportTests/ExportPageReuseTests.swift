@@ -10,18 +10,20 @@ import WebKit
 @MainActor
 @Suite(.serialized, .timeLimit(.minutes(2)))
 struct ExportPageReuseTests {
+    @MainActor
     private struct PoolFixture {
         let pool: ExportPagePool
         let defaults: UserDefaults
         let suiteName: String
 
         func cleanup() {
+            pool.spare?.cancel()
             defaults.removePersistentDomain(forName: suiteName)
         }
     }
 
     private func makePool() throws -> PoolFixture {
-        let suiteName = "dev.southern-light.marsdawn-kit.export-page-reuse.\(UUID().uuidString)"
+        let suiteName = "dev.southern-light.marsdawn-kit.export-page-pool.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suiteName))
         defaults.removePersistentDomain(forName: suiteName)
         return PoolFixture(pool: ExportPagePool(defaults: defaults), defaults: defaults, suiteName: suiteName)
@@ -29,7 +31,7 @@ struct ExportPageReuseTests {
 
     private func makeTempDirectory(_ label: String) throws -> URL {
         let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("marsdawn-page-reuse-\(label)-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("marsdawn-page-pool-\(label)-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         return directory
     }
@@ -47,15 +49,15 @@ struct ExportPageReuseTests {
         return try #require(rep.representation(using: .png, properties: [:]))
     }
 
-    /// A reused page paginates as a fresh one does, in every layout, although the export before it
-    /// was laid out at another width. Compared per page, with the bookmarks and links.
+    /// A pre-warmed spare page paginates as an on-demand page does, in every layout, including
+    /// when the export before it ran in another layout. Compared per page, with bookmarks and links.
     @Test(arguments: [ExportLayout.document, .manual, .handout])
-    func aReusedPagePrintsWhatAFreshPagePrints(_ layout: ExportLayout) async throws {
-        let reusing = try makePool()
-        defer { reusing.cleanup() }
-        let fresh = try makePool()
-        defer { fresh.cleanup() }
-        fresh.defaults.set(false, forKey: DocumentExporter.reusesExportPageKey)
+    func aPreWarmedPagePrintsWhatAnOnDemandPagePrints(_ layout: ExportLayout) async throws {
+        let pooled = try makePool()
+        defer { pooled.cleanup() }
+        let onDemand = try makePool()
+        defer { onDemand.cleanup() }
+        onDemand.defaults.set(false, forKey: DocumentExporter.reusesExportPageKey)
         let directory = try makeTempDirectory("same-\(layout)")
         defer { try? FileManager.default.removeItem(at: directory) }
 
@@ -92,13 +94,16 @@ struct ExportPageReuseTests {
             return Self.description(of: try #require(PDFDocument(url: url)))
         }
 
-        let expected = try await export("fresh.pdf", layout, fresh.pool)
-        // Warm the page with another layout, so the reused view starts at another width.
-        _ = try await export("warm.pdf", layout == .document ? .handout : .document, reusing.pool)
-        let actual = try await export("reused.pdf", layout, reusing.pool)
+        let expected = try await export("on-demand.pdf", layout, onDemand.pool)
+        // Run an export in another layout first so the pool prepares a spare page for the next one.
+        _ = try await export("first.pdf", layout == .document ? .handout : .document, pooled.pool)
+        let spareTask = try #require(pooled.pool.spare)
+        let spare = try #require(await spareTask.value)
+        let actual = try await export("pre-warmed.pdf", layout, pooled.pool)
 
         #expect(views.count == 3)
-        #expect(views[1] === views[2])
+        #expect(views[2] === spare.webView)
+        #expect(views[1] !== views[2])
         #expect(views[0] !== views[2])
         #expect(expected.count > 3)
         #expect(actual == expected)
@@ -125,14 +130,13 @@ struct ExportPageReuseTests {
         return lines
     }
 
-    @Test func twoExportsReuseOneWebView() async throws {
+    @Test func secondExportUsesPreWarmedSpareAndPreparesNewSpare() async throws {
         let fixture = try makePool()
         defer { fixture.cleanup() }
-        let directory = try makeTempDirectory("reuse")
+        let directory = try makeTempDirectory("spare")
         defer { try? FileManager.default.removeItem(at: directory) }
 
         var retainedViews: [PreviewWKWebView] = []
-        var ids: [ObjectIdentifier] = []
 
         _ = try await DocumentExporter.exportPDF(
             markdown: "# First\n\nAlpha.",
@@ -142,10 +146,13 @@ struct ExportPageReuseTests {
             allowRemoteImages: false,
             inspect: { exporter in
                 retainedViews.append(exporter.webView)
-                ids.append(ObjectIdentifier(exporter.webView))
             },
             pool: fixture.pool
         )
+        let firstSpareTask = try #require(fixture.pool.spare)
+        let firstSpare = try #require(await firstSpareTask.value)
+        #expect(firstSpare.webView !== retainedViews[0])
+
         _ = try await DocumentExporter.exportPDF(
             markdown: "# Second\n\nBeta.",
             to: directory.appendingPathComponent("b.pdf"),
@@ -154,17 +161,20 @@ struct ExportPageReuseTests {
             allowRemoteImages: false,
             inspect: { exporter in
                 retainedViews.append(exporter.webView)
-                ids.append(ObjectIdentifier(exporter.webView))
             },
             pool: fixture.pool
         )
+        let secondSpareTask = try #require(fixture.pool.spare)
+        let secondSpare = try #require(await secondSpareTask.value)
 
         #expect(retainedViews.count == 2)
-        #expect(ids[0] == ids[1])
-        #expect(fixture.pool.parkedPage?.webView === retainedViews[1])
+        #expect(retainedViews[1] === firstSpare.webView)
+        #expect(retainedViews[1] !== retainedViews[0])
+        #expect(secondSpare.webView !== retainedViews[0])
+        #expect(secondSpare.webView !== retainedViews[1])
     }
 
-    @Test func parkedPageResetClearsDocumentStateAndAssets() async throws {
+    @Test func preWarmedSpareHasNoDocumentStateOrAssets() async throws {
         let fixture = try makePool()
         defer { fixture.cleanup() }
         let dirA = try makeTempDirectory("leak-a")
@@ -201,20 +211,20 @@ struct ExportPageReuseTests {
         )
 
         #expect(loadedWidth == 16)
-        let reset = try #require(fixture.pool.parkedReset)
-        let parked = try #require(fixture.pool.parkedPage)
-        #expect(await reset.value)
-        #expect(parked.assets.baseDirectory == nil)
-        #expect(parked.assets.scopeRoot == nil)
+        let spareTask = try #require(fixture.pool.spare)
+        let spare = try #require(await spareTask.value)
+        #expect(spare.webView !== retainedViews[0])
+        #expect(spare.assets.baseDirectory == nil)
+        #expect(spare.assets.scopeRoot == nil)
 
-        let leakType = try await parked.webView.evaluateJavaScript("typeof window.__leak") as? String
-        let childCount = try await parked.webView.evaluateJavaScript(
+        let leakType = try await spare.webView.evaluateJavaScript("typeof window.__leak") as? String
+        let childCount = try await spare.webView.evaluateJavaScript(
             "document.getElementById('content') ? document.getElementById('content').childNodes.length : -1"
         ) as? Int
-        let hasClass = try await parked.webView.evaluateJavaScript(
+        let hasClass = try await spare.webView.evaluateJavaScript(
             "document.documentElement.classList.contains('md-leak-class')"
         ) as? Bool
-        let hasStyle = try await parked.webView.evaluateJavaScript(
+        let hasStyle = try await spare.webView.evaluateJavaScript(
             "document.getElementById('md-leak-style') !== null"
         ) as? Bool
 
@@ -225,7 +235,7 @@ struct ExportPageReuseTests {
         #expect(retainedViews.count == 1)
     }
 
-    @Test func reusedViewLoadsEachFoldersOwnImageAndNeverShowsStaleImages() async throws {
+    @Test func preWarmedSparesLoadEachFoldersOwnImageAndNeverLeakContent() async throws {
         let fixture = try makePool()
         defer { fixture.cleanup() }
         let dirA = try makeTempDirectory("img-a")
@@ -240,7 +250,6 @@ struct ExportPageReuseTests {
         try Self.png(width: 37, height: 21, color: .blue).write(to: dirB.appendingPathComponent("pic.png"))
 
         var retainedViews: [PreviewWKWebView] = []
-        var ids: [ObjectIdentifier] = []
         var widthA: Int?
         var widthB: Int?
         var textB = ""
@@ -255,13 +264,14 @@ struct ExportPageReuseTests {
             allowRemoteImages: false,
             inspect: { exporter in
                 retainedViews.append(exporter.webView)
-                ids.append(ObjectIdentifier(exporter.webView))
                 widthA = try await exporter.webView.evaluateJavaScript(
                     "document.images.length > 0 ? document.images[0].naturalWidth : -1"
                 ) as? Int
             },
             pool: fixture.pool
         )
+        let spareAfterATask = try #require(fixture.pool.spare)
+        let spareAfterA = try #require(await spareAfterATask.value)
 
         _ = try await DocumentExporter.exportPDF(
             markdown: "# Beta Only\n\n![](pic.png)\n",
@@ -271,7 +281,6 @@ struct ExportPageReuseTests {
             allowRemoteImages: false,
             inspect: { exporter in
                 retainedViews.append(exporter.webView)
-                ids.append(ObjectIdentifier(exporter.webView))
                 widthB = try await exporter.webView.evaluateJavaScript(
                     "document.images.length > 0 ? document.images[0].naturalWidth : -1"
                 ) as? Int
@@ -281,6 +290,8 @@ struct ExportPageReuseTests {
             },
             pool: fixture.pool
         )
+        let spareAfterBTask = try #require(fixture.pool.spare)
+        let spareAfterB = try #require(await spareAfterBTask.value)
 
         _ = try await DocumentExporter.exportPDF(
             markdown: "# Gamma Only\n\n![](pic.png)\n",
@@ -290,7 +301,6 @@ struct ExportPageReuseTests {
             allowRemoteImages: false,
             inspect: { exporter in
                 retainedViews.append(exporter.webView)
-                ids.append(ObjectIdentifier(exporter.webView))
                 loadedCountC = try await exporter.webView.evaluateJavaScript(
                     "[...document.images].filter((img) => img.naturalWidth > 0).length"
                 ) as? Int
@@ -302,8 +312,11 @@ struct ExportPageReuseTests {
         )
 
         #expect(retainedViews.count == 3)
-        #expect(ids[0] == ids[1])
-        #expect(ids[1] == ids[2])
+        #expect(retainedViews[1] === spareAfterA.webView)
+        #expect(retainedViews[2] === spareAfterB.webView)
+        #expect(retainedViews[0] !== retainedViews[1])
+        #expect(retainedViews[1] !== retainedViews[2])
+        #expect(retainedViews[0] !== retainedViews[2])
         #expect(widthA == 16)
         #expect(widthB == 37)
         #expect(textB.contains("Beta Only"))
@@ -314,7 +327,7 @@ struct ExportPageReuseTests {
         #expect(!textC.contains("Beta Only"))
     }
 
-    @Test func disabledSwitchBuildsFreshViewsAndParksNothing() async throws {
+    @Test func disabledSwitchBuildsOnDemandAndPreparesNoSpare() async throws {
         let fixture = try makePool()
         defer { fixture.cleanup() }
         fixture.defaults.set(false, forKey: DocumentExporter.reusesExportPageKey)
@@ -324,7 +337,6 @@ struct ExportPageReuseTests {
         defer { try? FileManager.default.removeItem(at: directory) }
 
         var retainedViews: [PreviewWKWebView] = []
-        var ids: [ObjectIdentifier] = []
 
         _ = try await DocumentExporter.exportPDF(
             markdown: "# One",
@@ -334,12 +346,11 @@ struct ExportPageReuseTests {
             allowRemoteImages: false,
             inspect: { exporter in
                 retainedViews.append(exporter.webView)
-                ids.append(ObjectIdentifier(exporter.webView))
             },
             pool: fixture.pool
         )
-        #expect(fixture.pool.parkedPage == nil)
-        #expect(fixture.pool.parkedReset == nil)
+        #expect(fixture.pool.spare == nil)
+        #expect(fixture.pool.spareAllowsRemoteImages == nil)
 
         _ = try await DocumentExporter.exportPDF(
             markdown: "# Two",
@@ -349,18 +360,17 @@ struct ExportPageReuseTests {
             allowRemoteImages: false,
             inspect: { exporter in
                 retainedViews.append(exporter.webView)
-                ids.append(ObjectIdentifier(exporter.webView))
             },
             pool: fixture.pool
         )
 
         #expect(retainedViews.count == 2)
-        #expect(ids[0] != ids[1])
-        #expect(fixture.pool.parkedPage == nil)
-        #expect(fixture.pool.parkedReset == nil)
+        #expect(retainedViews[0] !== retainedViews[1])
+        #expect(fixture.pool.spare == nil)
+        #expect(fixture.pool.spareAllowsRemoteImages == nil)
     }
 
-    @Test func failedExportDoesNotParkItsPage() async throws {
+    @Test func failedExportPreparesNoSpare() async throws {
         struct InspectFailure: Error {}
 
         let fixture = try makePool()
@@ -369,7 +379,6 @@ struct ExportPageReuseTests {
         defer { try? FileManager.default.removeItem(at: directory) }
 
         var retainedViews: [PreviewWKWebView] = []
-        var ids: [ObjectIdentifier] = []
 
         do {
             _ = try await DocumentExporter.exportPDF(
@@ -380,7 +389,6 @@ struct ExportPageReuseTests {
                 allowRemoteImages: false,
                 inspect: { exporter in
                     retainedViews.append(exporter.webView)
-                    ids.append(ObjectIdentifier(exporter.webView))
                     throw InspectFailure()
                 },
                 pool: fixture.pool
@@ -390,8 +398,8 @@ struct ExportPageReuseTests {
         }
 
         #expect(retainedViews.count == 1)
-        #expect(fixture.pool.parkedPage == nil)
-        #expect(fixture.pool.parkedReset == nil)
+        #expect(fixture.pool.spare == nil)
+        #expect(fixture.pool.spareAllowsRemoteImages == nil)
 
         _ = try await DocumentExporter.exportPDF(
             markdown: "# Succeeds",
@@ -401,23 +409,23 @@ struct ExportPageReuseTests {
             allowRemoteImages: false,
             inspect: { exporter in
                 retainedViews.append(exporter.webView)
-                ids.append(ObjectIdentifier(exporter.webView))
             },
             pool: fixture.pool
         )
 
         #expect(retainedViews.count == 2)
-        #expect(ids[0] != ids[1])
+        #expect(retainedViews[0] !== retainedViews[1])
+        #expect(fixture.pool.spare != nil)
+        #expect(fixture.pool.spareAllowsRemoteImages == false)
     }
 
-    @Test func differentAllowRemoteImagesDoesNotReusePage() async throws {
+    @Test func differentAllowRemoteImagesDoesNotUseSpare() async throws {
         let fixture = try makePool()
         defer { fixture.cleanup() }
         let directory = try makeTempDirectory("remote-flag")
         defer { try? FileManager.default.removeItem(at: directory) }
 
         var retainedViews: [PreviewWKWebView] = []
-        var ids: [ObjectIdentifier] = []
 
         _ = try await DocumentExporter.exportPDF(
             markdown: "# Local Only",
@@ -427,10 +435,13 @@ struct ExportPageReuseTests {
             allowRemoteImages: false,
             inspect: { exporter in
                 retainedViews.append(exporter.webView)
-                ids.append(ObjectIdentifier(exporter.webView))
             },
             pool: fixture.pool
         )
+        #expect(fixture.pool.spareAllowsRemoteImages == false)
+        let localSpareTask = try #require(fixture.pool.spare)
+        let localSpare = try #require(await localSpareTask.value)
+        #expect(localSpare.allowRemoteImages == false)
 
         _ = try await DocumentExporter.exportPDF(
             markdown: "# Remote Allowed",
@@ -440,14 +451,32 @@ struct ExportPageReuseTests {
             allowRemoteImages: true,
             inspect: { exporter in
                 retainedViews.append(exporter.webView)
-                ids.append(ObjectIdentifier(exporter.webView))
             },
             pool: fixture.pool
         )
 
         #expect(retainedViews.count == 2)
-        #expect(ids[0] != ids[1])
-        #expect(fixture.pool.parkedPage?.allowRemoteImages == true)
+        #expect(retainedViews[1] !== retainedViews[0])
+        #expect(retainedViews[1] !== localSpare.webView)
+        #expect(fixture.pool.spareAllowsRemoteImages == true)
+        let remoteSpareTask = try #require(fixture.pool.spare)
+        let remoteSpare = try #require(await remoteSpareTask.value)
+        #expect(remoteSpare.allowRemoteImages == true)
+        #expect(remoteSpare.webView !== retainedViews[0])
+        #expect(remoteSpare.webView !== retainedViews[1])
+        #expect(remoteSpare.webView !== localSpare.webView)
+    }
+
+    @Test func cancelledSpareTaskReturnsNil() async throws {
+        let fixture = try makePool()
+        defer { fixture.cleanup() }
+
+        fixture.pool.prepareSpare(theme: .dawn, allowRemoteImages: false)
+        let task = try #require(fixture.pool.spare)
+        task.cancel()
+
+        #expect(await task.value == nil)
+        #expect(await fixture.pool.take(allowRemoteImages: false) == nil)
     }
 }
 #endif

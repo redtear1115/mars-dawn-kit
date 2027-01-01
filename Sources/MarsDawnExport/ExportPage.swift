@@ -55,22 +55,22 @@ final class ReadinessRelay: NSObject, WKScriptMessageHandler {
     }
 }
 
-/// The reusable offscreen WebKit page behind `DocumentExporter`.
+/// The offscreen WebKit page behind `DocumentExporter`.
 ///
 /// Building a `WKWebView` and booting its WebContent process is the expensive part of an export.
 /// `ExportPage` keeps the web view, asset scheme handler and readiness bridge together so a
-/// completed file export can reset and park the page for the next export.
+/// completed file export can pre-warm a brand-new spare page for the next export.
 @MainActor
 final class ExportPage: NSObject, WKNavigationDelegate {
-    private struct ResetTimeout: Error {}
+    private struct WarmUpTimeout: Error {}
 
     let webView: PreviewWKWebView
     let assets: DocumentAssetSchemeHandler
     let readiness: ReadinessRelay
     let allowRemoteImages: Bool
 
-    /// Waiting for `reset`'s navigation; nil otherwise, and then nothing may navigate.
-    private var resetLoad: AsyncThrowingStream<Void, Error>.Continuation?
+    /// Waiting for `warmUp`'s navigation; nil otherwise, and then nothing may navigate.
+    private var warmUpLoad: AsyncThrowingStream<Void, Error>.Continuation?
 
     init(allowRemoteImages: Bool) {
         let assets = DocumentAssetSchemeHandler()
@@ -89,21 +89,20 @@ final class ExportPage: NSObject, WKNavigationDelegate {
         super.init()
     }
 
-    /// The explicit reset between two documents: forgets the document's folder and navigates to a
-    /// fresh template, so the next export gets a new DOM and a new JavaScript realm. Returns
-    /// whether the page is good to reuse.
-    func reset(theme: PreviewTheme) async -> Bool {
-        assets.baseDirectory = nil
-        assets.scopeRoot = nil
-        readiness.clear()
+    /// Loads the template in a brand-new page so its WebContent process is already booted before
+    /// the next export asks for a page. Returns whether the template finished loading.
+    func warmUp(theme: PreviewTheme) async -> Bool {
+        // The network rules go on before the page loads, as in `DocumentExporter.prepare`.
+        guard let rules = try? await PreviewContentRules.ruleList(allowRemoteImages: allowRemoteImages) else { return false }
+        webView.applyContentRuleList(rules)
         webView.navigationDelegate = self
         let (stream, continuation) = AsyncThrowingStream<Void, Error>.makeStream()
-        resetLoad = continuation
-        defer { resetLoad = nil }
+        warmUpLoad = continuation
+        defer { warmUpLoad = nil }
         let url = PreviewSchemeHandler.pageURL(theme: theme, allowRemoteImages: allowRemoteImages)
         guard webView.load(URLRequest(url: url)) != nil else { return false }
         do {
-            try await withExportDeadline(.now + .seconds(5), timeoutError: ResetTimeout()) {
+            try await withExportDeadline(.now + .seconds(5), timeoutError: WarmUpTimeout()) {
                 for try await _ in stream { return }
                 throw CancellationError()
             }
@@ -116,20 +115,20 @@ final class ExportPage: NSObject, WKNavigationDelegate {
     // MARK: WKNavigationDelegate
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        resetLoad?.yield()
-        resetLoad?.finish()
+        warmUpLoad?.yield()
+        warmUpLoad?.finish()
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        resetLoad?.finish(throwing: error)
+        warmUpLoad?.finish(throwing: error)
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        resetLoad?.finish(throwing: error)
+        warmUpLoad?.finish(throwing: error)
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        resetLoad?.finish(throwing: URLError(.cancelled))
+        warmUpLoad?.finish(throwing: URLError(.cancelled))
     }
 
     func webView(
@@ -142,54 +141,62 @@ final class ExportPage: NSObject, WKNavigationDelegate {
             && url?.host == PreviewSchemeHandler.pageURL.host
             && url?.path == PreviewSchemeHandler.pageURL.path
             && navigationAction.navigationType == .other
-        decisionHandler(isTemplate && resetLoad != nil ? .allow : .cancel)
+        decisionHandler(isTemplate && warmUpLoad != nil ? .allow : .cancel)
     }
 }
 
-/// Keeps at most one warm `ExportPage` parked between file exports.
+/// Keeps at most one pre-warmed spare `ExportPage` ready for the next file export.
 @MainActor
 final class ExportPagePool {
     static let shared = ExportPagePool()
 
     private let defaults: UserDefaults
-    private var parked: (page: ExportPage, reset: Task<Bool, Never>)?
+    private var pending: (allowRemoteImages: Bool, page: Task<ExportPage?, Never>)?
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
     }
 
     /// Fallback switch controlled by `DocumentExporter.reusesExportPageKey`: absent or `true`
-    /// reuses the parked page; `false` builds a fresh page for every export.
+    /// pre-warms a spare page for the next export; `false` builds every page on demand.
     var isEnabled: Bool {
         defaults.object(forKey: DocumentExporter.reusesExportPageKey) == nil
             ? true
             : defaults.bool(forKey: DocumentExporter.reusesExportPageKey)
     }
 
-    var parkedReset: Task<Bool, Never>? { parked?.reset }
-    var parkedPage: ExportPage? { parked?.page }
+    var spare: Task<ExportPage?, Never>? { pending?.page }
+    var spareAllowsRemoteImages: Bool? { pending?.allowRemoteImages }
 
     func take(allowRemoteImages: Bool) async -> ExportPage? {
         guard isEnabled else {
-            parked?.reset.cancel()
-            parked = nil
+            pending?.page.cancel()
+            pending = nil
             return nil
         }
-        guard let entry = parked else { return nil }
-        parked = nil
-        guard entry.page.allowRemoteImages == allowRemoteImages else {
-            entry.reset.cancel()
+        guard let entry = pending else { return nil }
+        pending = nil
+        guard entry.allowRemoteImages == allowRemoteImages else {
+            entry.page.cancel()
             return nil
         }
-        let ready = await entry.reset.value
-        return ready ? entry.page : nil
+        return await entry.page.value
     }
 
-    func park(_ page: ExportPage, theme: PreviewTheme) {
-        guard isEnabled else { return }
-        parked?.reset.cancel()
-        let reset = Task { await page.reset(theme: theme) }
-        parked = (page, reset)
+    func prepareSpare(theme: PreviewTheme, allowRemoteImages: Bool) {
+        guard isEnabled else {
+            pending?.page.cancel()
+            pending = nil
+            return
+        }
+        pending?.page.cancel()
+        let task = Task<ExportPage?, Never> {
+            guard !Task.isCancelled else { return nil }
+            let page = ExportPage(allowRemoteImages: allowRemoteImages)
+            guard await page.warmUp(theme: theme), !Task.isCancelled else { return nil }
+            return page
+        }
+        pending = (allowRemoteImages, task)
     }
 }
 #endif
