@@ -22,6 +22,9 @@ the lookup again before every kit release.
 Replacing js-yaml.umd.min.js means redoing this record; VendoredJSYAMLTests fails until the
 record matches the file.
 
+The file ships as js-yaml.umd.min.js.lzfse (made by Scripts/compress-preview-vendor.swift); the
+recorded digest below is of the uncompressed bytes.
+
 SHA-256 of each vendored file, relative to this folder:
   02970a652376ad653ff069c606ee7440b0514f52ed94a98426cb52426c8e5a02  js-yaml.umd.min.js
 

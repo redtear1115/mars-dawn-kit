@@ -8,19 +8,19 @@ It bundles the following third-party software, each under its own license:
 - Mermaid 12.0.0
   https://github.com/mermaid-js/mermaid
   MIT License, Copyright (c) 2014 - 2022 Knut Sveidqvist
-  Sources/MarsDawnKit/Resources/Preview/vendor/mermaid.min.js
+  Sources/MarsDawnKit/Resources/Preview/vendor/mermaid.min.js.lzfse (upstream file, LZFSE-compressed)
   License: Sources/MarsDawnKit/Resources/Preview/vendor/LICENSE-mermaid.txt
 
 - highlight.js 11.12.0
   https://github.com/highlightjs/highlight.js
   BSD 3-Clause License, Copyright (c) 2006, Ivan Sagalaev
-  Sources/MarsDawnKit/Resources/Preview/vendor/highlight.min.js
+  Sources/MarsDawnKit/Resources/Preview/vendor/highlight.min.js.lzfse (upstream file, LZFSE-compressed)
   License: Sources/MarsDawnKit/Resources/Preview/vendor/LICENSE-highlightjs.txt
 
 - KaTeX 0.18.7
   https://github.com/KaTeX/KaTeX
   MIT License, Copyright (c) 2013-2020 Khan Academy and other contributors
-  Sources/MarsDawnKit/Resources/Preview/vendor/katex.min.js
+  Sources/MarsDawnKit/Resources/Preview/vendor/katex.min.js.lzfse (upstream file, LZFSE-compressed)
   Sources/MarsDawnKit/Resources/Preview/vendor/katex.min.css (font sources reduced to woff2)
   Sources/MarsDawnKit/Resources/Preview/vendor/fonts/*.woff2
   License: Sources/MarsDawnKit/Resources/Preview/vendor/LICENSE-katex.txt
@@ -28,5 +28,5 @@ It bundles the following third-party software, each under its own license:
 - js-yaml 5.5.0
   https://github.com/nodeca/js-yaml
   MIT License, Copyright (C) 2011-2015 by Vitaly Puzrin
-  Sources/MarsDawnKit/Resources/Preview/vendor/js-yaml.umd.min.js (the JSON and YAML tree page only)
+  Sources/MarsDawnKit/Resources/Preview/vendor/js-yaml.umd.min.js.lzfse (upstream file, LZFSE-compressed; the JSON and YAML tree page only)
   License: Sources/MarsDawnKit/Resources/Preview/vendor/LICENSE-js-yaml.txt

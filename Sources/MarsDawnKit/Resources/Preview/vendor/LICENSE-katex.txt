@@ -19,6 +19,9 @@ What is vendored, and what is not:
   - No contrib extension: no auto-render, no mhchem, no copy-tex, no
     mathtex-script-type, no render-a11y-string.
 
+katex.min.js ships as katex.min.js.lzfse (made by Scripts/compress-preview-vendor.swift); the
+recorded digest below is of the uncompressed bytes.
+
 SHA-256 of each vendored file, relative to this folder:
   10a91b479cd927446ceb60409fb0d72b5d0d05eaf446c9e52fafd64058c84540  katex.min.js
   15c7fee15321f33725febf8fe624d12a76fbf8efe27c02307273e82a6478d0db  katex.min.css

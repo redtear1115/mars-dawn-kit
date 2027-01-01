@@ -38,9 +38,9 @@ For anyone, person or agent, who changes or reviews code here or adds a dependen
 ### Dependencies and supply chain
 
 - **Today:** `swift-markdown`, `swift-cmark` and `swift-argument-parser` are declared with `from:`. The committed `Package.resolved` pins this repository's builds; a package that depends on the kit resolves its own versions.
-- **Today:** Mermaid, highlight.js, KaTeX and js-yaml are vendored. Versions are listed in `NOTICE`, SHA-256 digests in `vendor/LICENSE-*.txt`, and the `Vendored*Tests` suites fail on a mismatch.
+- **Today:** Mermaid, highlight.js, KaTeX and js-yaml are vendored; their four `.min.js` bundles ship LZFSE-compressed (`*.lzfse`, decompressed on read by `CompressedResourceStore`). Versions are listed in `NOTICE`, uncompressed SHA-256 digests in `vendor/LICENSE-*.txt`, and the `Vendored*Tests` and `CompressedResourceTests` suites fail on a mismatch.
 - **Today:** GitHub Actions are pinned to commit SHAs, workflows start with `permissions: {}`, and CI checks the SwiftLint download's SHA-256. Dependabot is configured for weekly version-update pull requests for Actions and Swift packages. Those are not a vulnerability scan and don't cover the vendored files.
-- **Rule:** a new dependency needs a stated reason and comes from its official upstream: no `branch:` pins, no pasted code of unknown origin. A vendored update brings its version, source, SHA-256 and passing tests.
+- **Rule:** a new dependency needs a stated reason and comes from its official upstream: no `branch:` pins, no pasted code of unknown origin. To update a vendored JS file, put the new uncompressed file in `Sources/MarsDawnKit/Resources/Preview/vendor/`, update its `LICENSE-*.txt` record (version, source, uncompressed SHA-256) and `NOTICE`, run `swift Scripts/compress-preview-vendor.swift`, and run the tests (`Vendored*Tests` and `CompressedResourceTests`).
 - **Rule:** say in the pull request when a change adds a build plugin, macro, build script or binary. Don't run pull request code from `pull_request_target` or `workflow_run`.
 - **Suggested:** before a release, look up advisories for each vendored library and Swift package, for example `gh api -X GET advisories -f ecosystem=npm -f affects=mermaid@<version>` or `-f ecosystem=swift -f affects=github.com/swiftlang/swift-markdown`.
 

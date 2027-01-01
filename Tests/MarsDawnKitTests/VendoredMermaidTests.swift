@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import Testing
+@testable import MarsDawnKit
 
 /// The vendored Mermaid is exactly what `LICENSE-mermaid.txt` says it is (redtear1115/mars-dawn#3).
 ///
@@ -23,8 +24,9 @@ struct VendoredMermaidTests {
             return (String(parts[1]), String(parts[0]))
         }
         #expect(digests.map(\.0) == ["mermaid.min.js"], "the record lists exactly the one vendored file")
+        let store = CompressedResourceStore()
         for (path, digest) in digests {
-            let data = try Data(contentsOf: Self.vendorURL.appendingPathComponent(path))
+            let data = try store.data(for: Self.vendorURL.appendingPathComponent(path))
             let actual = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
             #expect(actual == digest, "\(path) does not match the digest in LICENSE-mermaid.txt")
         }
@@ -36,7 +38,8 @@ struct VendoredMermaidTests {
         let recorded = try #require(record.split(separator: "\n").first.flatMap { line in
             line.hasPrefix("Mermaid ") ? String(line.dropFirst("Mermaid ".count)) : nil
         })
-        let bundle = try String(contentsOf: Self.vendorURL.appendingPathComponent("mermaid.min.js"), encoding: .utf8)
+        let data = try CompressedResourceStore().data(for: Self.vendorURL.appendingPathComponent("mermaid.min.js"))
+        let bundle = try #require(String(data: data, encoding: .utf8))
         // Mermaid's own version object looks like `RSi={version:"12.0.0"}`. Other bundled
         // packages carry version strings too, so match Mermaid's exact form.
         let versions = bundle.matches(of: /=\{version:"(\d+\.\d+\.\d+)"\}/).map { String($0.output.1) }

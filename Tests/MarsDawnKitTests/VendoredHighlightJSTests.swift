@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import Testing
+@testable import MarsDawnKit
 
 /// The vendored highlight.js is exactly what `LICENSE-highlightjs.txt` says it is (kit #90).
 ///
@@ -22,8 +23,9 @@ struct VendoredHighlightJSTests {
             return (String(parts[1]), String(parts[0]))
         }
         #expect(digests.map(\.0) == ["highlight.min.js"], "the record lists exactly the one vendored file")
+        let store = CompressedResourceStore()
         for (path, digest) in digests {
-            let data = try Data(contentsOf: Self.vendorURL.appendingPathComponent(path))
+            let data = try store.data(for: Self.vendorURL.appendingPathComponent(path))
             let actual = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
             #expect(actual == digest, "\(path) does not match the digest in LICENSE-highlightjs.txt")
         }
@@ -36,7 +38,8 @@ struct VendoredHighlightJSTests {
         let recorded = try #require(record.split(separator: "\n").first.flatMap { line in
             line.hasPrefix("highlight.js ") ? String(line.dropFirst("highlight.js ".count)) : nil
         })
-        let bundle = try String(contentsOf: Self.vendorURL.appendingPathComponent("highlight.min.js"), encoding: .utf8)
+        let data = try CompressedResourceStore().data(for: Self.vendorURL.appendingPathComponent("highlight.min.js"))
+        let bundle = try #require(String(data: data, encoding: .utf8))
         let banners = bundle.matches(of: /Highlight\.js v(\d+\.\d+\.\d+)/).map { String($0.output.1) }
         let versions = bundle.matches(of: /\.versionString="(\d+\.\d+\.\d+)"/).map { String($0.output.1) }
         #expect(banners == [recorded], "banner reports \(banners), record says \(recorded)")

@@ -347,10 +347,10 @@ pin test and `CMarkInternals.Fingerprint.audited` in the same change.
 ## Checking js-yaml advisories before each release
 
 The JSON and YAML tree page (`data.html`, kit #128) runs a vendored js-yaml
-(`Sources/MarsDawnKit/Resources/Preview/vendor/js-yaml.umd.min.js`; the version, tarball
-integrity and digests are recorded in `LICENSE-js-yaml.txt`). Before every kit release, look the
-vendored version up again in both advisory sources, and record the date and result in the
-release PR:
+(`Sources/MarsDawnKit/Resources/Preview/vendor/js-yaml.umd.min.js.lzfse`, LZFSE-compressed; the
+version, tarball integrity and uncompressed digest are recorded in `LICENSE-js-yaml.txt`). Before
+every kit release, look the vendored version up again in both advisory sources, and record the date
+and result in the release PR:
 
 ```sh
 VERSION=5.5.0   # the version in LICENSE-js-yaml.txt
@@ -361,5 +361,7 @@ curl -fsS "https://api.github.com/advisories?ecosystem=npm&affects=js-yaml@$VERS
 
 Both must come back empty (`{}` and `[]`). An advisory for the vendored version stops the release
 until the owner decides. A newer js-yaml is a new vendoring: download the tarball, check it against
-the registry's `dist.integrity`, redo the record, and re-run the direct probes
-(`DataDocumentJSYAMLProbeTests`) and `VendoredJSYAMLTests`.
+the registry's `dist.integrity`, put the new uncompressed `js-yaml.umd.min.js` in
+`Sources/MarsDawnKit/Resources/Preview/vendor/`, update `LICENSE-js-yaml.txt` (and `NOTICE` and the
+pinned digest in `CompressedResourceTests`), run `swift Scripts/compress-preview-vendor.swift`, and
+run the tests (`DataDocumentJSYAMLProbeTests`, `VendoredJSYAMLTests`, `CompressedResourceTests`).

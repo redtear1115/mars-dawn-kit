@@ -31,8 +31,9 @@ struct VendoredKatexTests {
         let recorded = try Self.recordedDigests()
         // katex.min.js, katex.min.css and the twenty woff2 fonts.
         #expect(recorded.count == 22)
+        let store = CompressedResourceStore()
         for (path, digest) in recorded {
-            let data = try Data(contentsOf: Self.vendorURL.appendingPathComponent(path))
+            let data = try store.data(for: Self.vendorURL.appendingPathComponent(path))
             let actual = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
             #expect(actual == digest, "\(path) does not match the digest in LICENSE-katex.txt")
         }
@@ -64,7 +65,7 @@ struct VendoredKatexTests {
     @Test func noContribExtensionIsVendored() throws {
         let files = try FileManager.default.contentsOfDirectory(atPath: Self.vendorURL.path)
         #expect(!files.contains("contrib"))
-        #expect(files.filter { $0.hasPrefix("katex") }.sorted() == ["katex.min.css", "katex.min.js"])
+        #expect(files.filter { $0.hasPrefix("katex") }.sorted() == ["katex.min.css", "katex.min.js.\(CompressedResourceStore.fileExtension)"])
     }
 
     /// The page loads the vendored copies on demand (never a CDN), and its CSP keeps everything

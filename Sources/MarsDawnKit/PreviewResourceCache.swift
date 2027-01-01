@@ -14,7 +14,7 @@ final class PreviewResourceCache: Sendable {
     private let reader: Reader
     private let entries = OSAllocatedUnfairLock(initialState: [URL: Data]())
 
-    init(reader: @escaping Reader = { try Data(contentsOf: $0, options: .mappedIfSafe) }) {
+    init(reader: @escaping Reader = { try CompressedResourceStore.shared.data(for: $0) }) {
         self.reader = reader
     }
 
