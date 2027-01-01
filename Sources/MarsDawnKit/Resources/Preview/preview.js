@@ -187,6 +187,91 @@
     });
   }
 
+  const pendingHighlightSelector = "pre > code[class*='language-']:not(.hljs)";
+
+  function loadScript(src) {
+    return new Promise((resolve) => {
+      const script = document.createElement("script");
+      script.src = src;
+      script.onload = () => resolve();
+      script.onerror = () => resolve();
+      document.head.appendChild(script);
+    });
+  }
+
+  function loadStylesheet(href, beforeSelector) {
+    return new Promise((resolve) => {
+      const link = document.createElement("link");
+      link.rel = "stylesheet";
+      link.href = href;
+      link.onload = () => resolve();
+      link.onerror = () => resolve();
+      const anchor = beforeSelector ? document.head.querySelector(beforeSelector) : null;
+      if (anchor) anchor.before(link);
+      else document.head.appendChild(link);
+    });
+  }
+
+  // KaTeX and highlight.js load once, the first time an update contains math or a language-fenced
+  // code block (mars-dawn#805). Neither promise rejects, and loading classes are always cleared so
+  // export and idle waits cannot hang.
+  let katexLoad = null;
+  let katexSettled = false;
+  function loadKatex() {
+    if (katexSettled) {
+      // A previous attempt failed, so `window.katex` is still absent; mark any new expressions
+      // done (as math-error) so readiness checks cannot hang on them.
+      renderMath();
+      return Promise.resolve();
+    }
+    if (katexLoad) return katexLoad;
+    const root = document.documentElement;
+    root.classList.add("katex-loading");
+    katexLoad = (async () => {
+      try {
+        await Promise.all([
+          // Before preview.css, so preview.css can override KaTeX's colours with --fg.
+          loadStylesheet("vendor/katex.min.css", 'link[href^="preview.css"]'),
+          loadScript("vendor/katex.min.js"),
+        ]);
+        renderMath();
+        document.body.offsetHeight;
+        await document.fonts.ready;
+        if (content().querySelector(pendingMathSelector)) renderMath();
+        invalidateAnchors();
+        reapplySync();
+        scheduleTallCheck();
+      } catch (_) {
+        try { renderMath(); } catch (_) {}
+      } finally {
+        katexSettled = true;
+        root.classList.remove("katex-loading");
+      }
+    })();
+    return katexLoad;
+  }
+
+  let hljsLoad = null;
+  function loadHighlight() {
+    if (hljsLoad) return hljsLoad;
+    const root = document.documentElement;
+    root.classList.add("hljs-loading");
+    hljsLoad = (async () => {
+      try {
+        await loadScript("vendor/highlight.min.js");
+        highlightCode(content(), { used: highlightedChars() });
+        invalidateAnchors();
+        reapplySync();
+        scheduleTallCheck();
+      } catch (_) {
+        // Highlighting is colour-only; a failed load leaves code plain and visible.
+      } finally {
+        root.classList.remove("hljs-loading");
+      }
+    })();
+    return hljsLoad;
+  }
+
   // MARK: Math
   //
   // The renderer emits `<span class="math-inline">`, `<span class="math-inline math-display">`
@@ -263,6 +348,89 @@
     });
   }
 
+  // Opt-in by the interactive host so diagrams in the viewport draw before offscreen ones.
+  // Export, Quick Look and hosts that don't opt in keep document order.
+  let visibleFirst = false;
+  function setVisibleFirst(on) { visibleFirst = on === true; }
+
+  function isVisibleInViewport(block) {
+    if (!block.isConnected) return false;
+    const rect = block.getBoundingClientRect();
+    return rect.height > 0 && rect.bottom > 0 && rect.top < window.innerHeight;
+  }
+
+  function keepingPosition(write) {
+    if (!visibleFirst || exportMode || window.scrollY === 0) {
+      write();
+      return;
+    }
+    // The reader may have scrolled before the scroll event arrived; catch it before the
+    // correction below moves scrollY and hides it.
+    if (performance.now() >= suppressScrollUntil && !(toggleFrame && lastSyncedLine)
+        && Math.abs(window.scrollY - seenScrollY) >= 1) {
+      userScrolled();
+    }
+    const rootStyle = document.documentElement.style;
+    const prevAnchor = rootStyle.overflowAnchor;
+    rootStyle.overflowAnchor = "none";
+    try {
+      let anchor = null;
+      let before = 0;
+      for (const child of content().children) {
+        const rect = child.getBoundingClientRect();
+        if (rect.bottom > 0) {
+          anchor = child;
+          before = rect.top;
+          break;
+        }
+      }
+      write();
+      if (anchor && anchor.isConnected) {
+        const delta = anchor.getBoundingClientRect().top - before + compensationRemainder;
+        const scrollBefore = window.scrollY;
+        if (Math.abs(delta) >= 1) {
+          window.scrollBy(0, delta);
+        }
+        const leftover = delta - (window.scrollY - scrollBefore);
+        compensationRemainder = Math.abs(leftover) < 1 ? leftover : 0;
+      } else {
+        compensationRemainder = 0;
+      }
+      // Match our own correction by position in the scroll listener instead of suppressing
+      // scroll events for a time window (which would swallow user scrolls during long batches).
+      compensatedScrollY = seenScrollY = window.scrollY;
+    } finally {
+      rootStyle.overflowAnchor = prevAnchor;
+    }
+  }
+
+  async function renderMermaidVisibleFirst(pairs, root) {
+    try {
+      await (mermaidLoad ? loadMermaid() : afterFirstPaint().then(loadMermaid));
+      const queue = [...pairs];
+      let drewVisible = false;
+      let paintedAfterVisible = false;
+      while (queue.length) {
+        await yieldToFreshTask();
+        let index = queue.findIndex(([block]) => isVisibleInViewport(block));
+        if (index === -1 && drewVisible && !paintedAfterVisible) {
+          paintedAfterVisible = true;
+          await afterFirstPaint();
+          index = queue.findIndex(([block]) => isVisibleInViewport(block));
+        }
+        const pickedVisible = index !== -1;
+        const [block, stale] = queue.splice(pickedVisible ? index : 0, 1)[0];
+        if (pickedVisible) drewVisible = true;
+        try {
+          await renderMermaid(block, stale);
+        } catch (_) {}
+      }
+    } finally {
+      mermaidBatches -= 1;
+      if (!mermaidBatches) root.classList.remove("mermaid-loading");
+    }
+  }
+
   // `mermaid.render()` shares mutable state across calls (a temporary DOM sandbox, an id
   // counter) and isn't meant to run several at once: firing many calls concurrently (as this
   // used to, one per changed diagram) doesn't overlap their work, it serializes it badly, and
@@ -281,6 +449,7 @@
     const root = document.documentElement;
     mermaidBatches += 1;
     root.classList.add("mermaid-loading");
+    if (visibleFirst && !exportMode) return renderMermaidVisibleFirst(pairs, root);
     return pairs.reduce(
       (chain, [block, stale]) => chain.then(() => yieldToFreshTask()).then(() => renderMermaid(block, stale)).catch(() => {}),
       mermaidLoad ? loadMermaid() : afterFirstPaint().then(loadMermaid)
@@ -434,22 +603,26 @@
 
     const cached = svgCache.get(source);
     if (cached) {
-      target.innerHTML = cached;
-      // The SVG a render produced, kept on the block itself (kit #157). Redraw paths read this,
-      // never .mermaid-output's current markup, so a diagram's output is always something this
-      // code produced and never markup a document supplied.
-      block._mdSVG = cached;
-      block.classList.add("rendered");
-      matchSequenceBands(target);
+      keepingPosition(() => {
+        target.innerHTML = cached;
+        // The SVG a render produced, kept on the block itself (kit #157). Redraw paths read this,
+        // never .mermaid-output's current markup, so a diagram's output is always something this
+        // code produced and never markup a document supplied.
+        block._mdSVG = cached;
+        block.classList.add("rendered");
+        matchSequenceBands(target);
+      });
       return;
     }
     // Keep the previous diagram on screen while the edited one renders (no flicker).
     if (placeholderSVG) {
-      target.innerHTML = placeholderSVG;
-      // Only ever another block's `_mdSVG`, so it stays this code's own output; keeping it means a
-      // second failing edit or a theme change still has the last good drawing to show.
-      block._mdSVG = placeholderSVG;
-      block.classList.add("rendered", "stale");
+      keepingPosition(() => {
+        target.innerHTML = placeholderSVG;
+        // Only ever another block's `_mdSVG`, so it stays this code's own output; keeping it means a
+        // second failing edit or a theme change still has the last good drawing to show.
+        block._mdSVG = placeholderSVG;
+        block.classList.add("rendered", "stale");
+      });
     }
     const id = `mermaid-${++renderCounter}`;
     try {
@@ -458,15 +631,17 @@
       // Typing inside a diagram produces many intermediate sources; keep only recent ones.
       if (svgCache.size > 64) svgCache.delete(svgCache.keys().next().value);
       if (!block.isConnected) return;
-      target.innerHTML = svg;
-      block._mdSVG = svg;  // kit #157: see the cached path above.
-      block.classList.add("rendered");
-      matchSequenceBands(target);
-      block.classList.remove("stale", "error");
-      block.removeAttribute("data-error");
-      block.removeAttribute("data-raw-error");
-      block.removeAttribute("data-source-error-line");
-      block.querySelector(".mermaid-error")?.remove();
+      keepingPosition(() => {
+        target.innerHTML = svg;
+        block._mdSVG = svg;  // kit #157: see the cached path above.
+        block.classList.add("rendered");
+        matchSequenceBands(target);
+        block.classList.remove("stale", "error");
+        block.removeAttribute("data-error");
+        block.removeAttribute("data-raw-error");
+        block.removeAttribute("data-source-error-line");
+        block.querySelector(".mermaid-error")?.remove();
+      });
     } catch (err) {
       if (!block.isConnected) return;
       // An invalid diagram never blanks the page or loses its source: the source stays
@@ -475,28 +650,30 @@
       const raw = String(err?.message ?? err);
       const sourceLine = mermaidSourceLine(source, err, raw);
       const { text: message, docLine } = mapMermaidLineToDocument(raw, sourceLine, block.getAttribute("data-line"));
-      block.classList.add("error");
-      // Kept unmapped so `remapMermaidError` can redo the mapping after an edit above this
-      // block moves its `data-line`, without re-rendering the diagram.
-      block.setAttribute("data-raw-error", raw);
-      if (sourceLine !== null) block.setAttribute("data-source-error-line", String(sourceLine));
-      else block.removeAttribute("data-source-error-line");
-      // PDF export reads this back (DocumentExporter.diagramErrors) and keeps it uncapped.
-      block.setAttribute("data-error", message);
-      let note = block.querySelector(".mermaid-error");
-      if (!note) {
-        note = document.createElement("div");
-        note.className = "mermaid-error";
-        note.setAttribute("role", "note");
-        block.appendChild(note);
-      }
-      note.textContent = truncateMessage(message);
-      if (docLine !== null) {
-        note.setAttribute("data-doc-line", String(docLine));
-      } else {
-        note.removeAttribute("data-doc-line");
-      }
-      if (!placeholderSVG) block.classList.remove("rendered");
+      keepingPosition(() => {
+        block.classList.add("error");
+        // Kept unmapped so `remapMermaidError` can redo the mapping after an edit above this
+        // block moves its `data-line`, without re-rendering the diagram.
+        block.setAttribute("data-raw-error", raw);
+        if (sourceLine !== null) block.setAttribute("data-source-error-line", String(sourceLine));
+        else block.removeAttribute("data-source-error-line");
+        // PDF export reads this back (DocumentExporter.diagramErrors) and keeps it uncapped.
+        block.setAttribute("data-error", message);
+        let note = block.querySelector(".mermaid-error");
+        if (!note) {
+          note = document.createElement("div");
+          note.className = "mermaid-error";
+          note.setAttribute("role", "note");
+          block.appendChild(note);
+        }
+        note.textContent = truncateMessage(message);
+        if (docLine !== null) {
+          note.setAttribute("data-doc-line", String(docLine));
+        } else {
+          note.removeAttribute("data-doc-line");
+        }
+        if (!placeholderSVG) block.classList.remove("rendered");
+      });
     } finally {
       document.getElementById(`d${id}`)?.remove();
     }
@@ -661,7 +838,17 @@
   let lineCount = 1;
   let suppressScrollUntil = 0;
   let lastSyncedLine = null;
+  let seenScrollY = 0;  // position at the last scroll event or the last scroll this code made
+  let compensatedScrollY = null;  // where keepingPosition left the page
+  let compensationRemainder = 0;  // sub-pixel leftover carried into the next correction
   let scrollFrame = 0;
+
+  function scrollPageTo(y) {
+    suppressScrollUntil = performance.now() + 120;
+    window.scrollTo(0, y);
+    seenScrollY = window.scrollY;
+    compensationRemainder = 0;
+  }
 
   function invalidateAnchors() {
     anchors = null;
@@ -754,8 +941,7 @@
     lastSyncedLine = { line, atEnd };
     const target = atEnd ? maxScroll() : Math.min(maxScroll(), topForLine(line));
     if (Math.abs(window.scrollY - target) < 1) return;
-    suppressScrollUntil = performance.now() + 120;
-    window.scrollTo(0, target);
+    scrollPageTo(target);
   }
 
   function reapplySync() {
@@ -788,8 +974,7 @@
     invalidateAnchors();
     if (position) {
       const target = position.atEnd ? maxScroll() : Math.min(maxScroll(), topForLine(position.line));
-      suppressScrollUntil = performance.now() + 120;
-      window.scrollTo(0, target);
+      scrollPageTo(target);
     } else {
       reapplySync();
     }
@@ -797,10 +982,9 @@
     return scale;
   }
 
-  window.addEventListener("scroll", () => {
-    if (performance.now() < suppressScrollUntil) return;
-    if (toggleFrame && lastSyncedLine) return;  // a toggle's clamp: its frame re-syncs (see scheduleResync)
+  function userScrolled() {
     lastSyncedLine = null;  // the user took over; don't snap back on the next update
+    compensationRemainder = 0;
     if (scrollFrame) return;
     scrollFrame = requestAnimationFrame(() => {
       scrollFrame = 0;
@@ -809,6 +993,17 @@
         window.webkit.messageHandlers.scrollSync.postMessage({ line: lineForTop(window.scrollY), atEnd });
       } catch (_) {}
     });
+  }
+
+  window.addEventListener("scroll", () => {
+    const y = window.scrollY;
+    const compensated = compensatedScrollY !== null && Math.abs(y - compensatedScrollY) < 1;
+    seenScrollY = y;
+    if (!compensated) compensatedScrollY = null;
+    if (performance.now() < suppressScrollUntil) return;
+    if (compensated) return;  // keepingPosition's own correction, not the user
+    if (toggleFrame && lastSyncedLine) return;  // a toggle's clamp: its frame re-syncs (see scheduleResync)
+    userScrolled();
   }, { passive: true });
 
   window.addEventListener("resize", () => {
@@ -1608,23 +1803,33 @@
   function finishUpdate(fresh, staleSVGs) {
     refreshRemoteBar();
     const pending = [];
-    const highlightBudget = { used: highlightedChars() };
+    const hasHljs = typeof window.hljs?.highlightElement === "function";
+    const highlightBudget = hasHljs ? { used: highlightedChars() } : null;
     for (const el of fresh) {
-      highlightCode(el, highlightBudget);
+      if (hasHljs) highlightCode(el, highlightBudget);
       const blocks = el.classList.contains("mermaid-block") ? [el] : el.querySelectorAll(".mermaid-block");
       for (const block of blocks) pending.push([block, staleSVGs.shift()]);
     }
     addCodeControls(fresh);
     applyFolds();
     scheduleTallCheck();
-    // Synchronous, and only over elements the pool didn't reuse: math whose source hasn't
-    // changed keeps the KaTeX output it already has.
-    renderMath();
+    const extraWork = [];
+    if (!hasHljs && content().querySelector(pendingHighlightSelector)) {
+      extraWork.push(loadHighlight());
+    }
+    // `katex-loading` covers the moment the script has run but its stylesheet hasn't applied yet.
+    if (typeof window.katex?.render === "function" && !document.documentElement.classList.contains("katex-loading")) {
+      // Synchronous, and only over elements the pool didn't reuse: math whose source hasn't
+      // changed keeps the KaTeX output it already has.
+      renderMath();
+    } else if (content().querySelector(pendingMathSelector)) {
+      extraWork.push(loadKatex());
+    }
     applyChangeMarks();
     reapplySync();
     // On top of what's still going: a reused diagram isn't in `pending`, but the update that brought
     // it may not have drawn it yet.
-    pendingWork = Promise.all([pendingWork, renderMermaidSequentially(capMermaid(pending))]);
+    pendingWork = Promise.all([pendingWork, renderMermaidSequentially(capMermaid(pending)), ...extraWork]);
     if (pending.length) {
       pendingWork.then(() => {
         invalidateAnchors();
@@ -1830,8 +2035,7 @@
   function whenIdle() { return pendingWork.then(() => 1); }
 
   function restoreScroll(y) {
-    suppressScrollUntil = performance.now() + 120;
-    window.scrollTo(0, y);
+    scrollPageTo(y);
   }
 
   // A callout's default title is CSS generated content (#135): the host's wording reaches the
@@ -1870,5 +2074,5 @@
     }
   }
 
-  window.MarsDawn = { update, updateBlocks, setChangeMarks, setLabels, setTheme, setThemes, scrollToLine, setTextScale, setAssetState, setRemoteImageState, restoreScroll, idle, whenIdle, setExportMode, preloadMermaid, collapseAll, expandAll };
+  window.MarsDawn = { update, updateBlocks, setChangeMarks, setLabels, setTheme, setThemes, scrollToLine, setTextScale, setAssetState, setRemoteImageState, restoreScroll, idle, whenIdle, setExportMode, setVisibleFirst, preloadMermaid, collapseAll, expandAll };
 })();

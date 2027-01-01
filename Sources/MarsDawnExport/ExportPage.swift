@@ -75,7 +75,9 @@ final class ExportPage: NSObject, WKNavigationDelegate {
     init(allowRemoteImages: Bool) {
         let assets = DocumentAssetSchemeHandler()
         let readiness = ReadinessRelay()
-        let configuration = PreviewWebView.makeConfiguration(assets: assets)
+        // KaTeX and highlight.js load with the page here, so the printed text doesn't depend on
+        // when they arrive (mars-dawn#805).
+        let configuration = PreviewWebView.makeConfiguration(assets: assets, loadsLibrariesOnDemand: false)
         configuration.preferences.shouldPrintBackgrounds = true
         // Registered here only, never in `PreviewWebView.makeConfiguration`, so the app's live
         // preview gets no new script-message bridge.
