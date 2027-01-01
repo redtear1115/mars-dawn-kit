@@ -430,6 +430,12 @@ public enum PreviewWebView {
         return "window.MarsDawn && MarsDawn.setTextScale(\(safeScale));"
     }
 
+    /// Enables visible-first Mermaid diagram rendering so diagrams in the viewport draw before
+    /// offscreen ones. The interactive host runs this after the page loads; export and Quick Look
+    /// must not.
+    public nonisolated static let visibleFirstDiagramsScript =
+        "window.MarsDawn && MarsDawn.setVisibleFirst && MarsDawn.setVisibleFirst(true);"
+
     /// JavaScript that switches the page to another theme, re-rendering diagrams.
     public nonisolated static func themeScript(_ theme: PreviewTheme) -> String {
         "window.MarsDawn && MarsDawn.setTheme(\(jsonStringLiteral(theme.id)));"
