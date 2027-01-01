@@ -282,7 +282,8 @@ SIGNPOST_FLUSH_SECONDS = 1.5
 # without depending on it being exact - processID is what actually isolates this run.
 SIGNPOST_WINDOW_PAD_SECONDS = 2
 
-WAIT_FOR_CONTENT_MESSAGE_RE = re.compile(r"polls=(\d+)\s+outcome=(\w+)")
+# `polls` is only in kit commits from before the wait became event-driven (mars-dawn#809).
+WAIT_FOR_CONTENT_MESSAGE_RE = re.compile(r"(?:polls=(\d+)\s+)?outcome=(\w+)")
 
 
 def capture_export_signposts(pid, wall_start, wall_end):
@@ -362,7 +363,7 @@ def capture_export_signposts(pid, wall_start, wall_end):
         }
         if name == "waitForContent":
             match = WAIT_FOR_CONTENT_MESSAGE_RE.search(entry["end_message"])
-            entry["polls"] = int(match.group(1)) if match else None
+            entry["polls"] = int(match.group(1)) if match and match.group(1) else None
             entry["outcome"] = match.group(2) if match else None
         if len(pairs) > 1:
             entry["extra_occurrences"] = len(pairs) - 1

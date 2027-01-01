@@ -67,7 +67,7 @@ struct MathExportTests {
             + #"<span class="math-inline">{x</span>\#(many)</p>"#
         _ = try await webView.evaluateJavaScript(PreviewWebView.updateScript(html: html, lineCount: 1))
 
-        // The same script `waitForContent` polls. It has to be true already, and stay true.
+        // The same condition `waitForContent` checks. It has to be true already, and stay true.
         let ready = try await webView.callAsyncJavaScript("""
         const mathReady = document.querySelectorAll(".math-inline:not(.math-done), .math-block:not(.math-done)").length === 0;
         return mathReady;
